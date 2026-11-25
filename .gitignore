@@ -152,4 +152,9 @@ temp/
 .gyp
 .gyprc
 
+# Local runtime userdata, virtual env & generated personal habit reports
+userdata/
+.venv/
+prompts/个人说话习惯与Prompt二轮优化报告.md
+
 python

@@ -9,15 +9,19 @@ class WindowManager {
     this.settingsWindow = null;
   }
 
-  async createMainWindow() {
+  async createMainWindow(startHidden = false) {
     if (this.mainWindow) {
-      this.mainWindow.focus();
+      if (!startHidden) {
+        this.mainWindow.show();
+        this.mainWindow.focus();
+      }
       return this.mainWindow;
     }
 
     this.mainWindow = new BrowserWindow({
       width: 400,
       height: 500,
+      show: !startHidden,
       frame: false,
       transparent: true,
       alwaysOnTop: true,
@@ -38,6 +42,14 @@ class WindowManager {
     } else {
       await this.mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
     }
+
+    this.mainWindow.on("close", (event) => {
+      const { app } = require("electron");
+      if (!app.isQuitting) {
+        event.preventDefault();
+        this.mainWindow.hide();
+      }
+    });
 
     this.mainWindow.on("closed", () => {
       this.mainWindow = null;

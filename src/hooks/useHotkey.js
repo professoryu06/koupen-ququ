@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
  * 处理全局快捷键功能，包括F2双击功能
  */
 export const useHotkey = () => {
-  const [hotkey, setHotkey] = useState('CommandOrControl+Shift+Space');
+  const [hotkey, setHotkey] = useState('Alt');
   const [isRegistered, setIsRegistered] = useState(false);
   const registeredHotkeyRef = useRef(null); // 跟踪已注册的热键
 
@@ -92,7 +92,7 @@ export const useHotkey = () => {
     return hotkeyString
       .replace('CommandOrControl', navigator.platform.includes('Mac') ? '⌘' : 'Ctrl')
       .replace('Shift', '⇧')
-      .replace('Alt', '⌥')
+      .replace('Alt', navigator.platform.includes('Mac') ? '⌥' : 'Alt')
       .replace('Space', '空格')
       .replace('F2', 'F2')
       .replace('+', ' + ');

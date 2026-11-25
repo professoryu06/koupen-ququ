@@ -177,17 +177,25 @@ class ClipboardManager {
 
   async pasteWindows(originalClipboard) {
     return new Promise((resolve, reject) => {
-      const pasteProcess = spawn("powershell", [
-        "-Command",
-        'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait("^v")',
-      ]);
+      const pasteProcess = spawn(
+        "powershell",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-Command",
+          'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait("^v")',
+        ],
+        { windowsHide: true }
+      );
 
       pasteProcess.on("close", (code) => {
         if (code === 0) {
-          // 文本粘贴成功
+          // 文本粘贴成功，给目标应用留足时间读取剪贴板后再恢复原内容
           setTimeout(() => {
             clipboard.writeText(originalClipboard);
-          }, 100);
+          }, 350);
           resolve();
         } else {
           reject(

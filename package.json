@@ -1,7 +1,7 @@
 {
-  "name": "ququ",
-  "version": "1.0.0",
-  "description": " 蛐蛐-基于FunASR和可配置AI模型的中文优化语音转文字应用",
+  "name": "koupen-ququ",
+  "version": "1.1.0",
+  "description": "口喷区区（口喷蛐蛐 / QuQu）- 基于 FunASR 与双热键 AI 提示词模板库的本地语音编程输入法",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -109,8 +109,8 @@
     "unzipper": "^0.12.3"
   },
   "build": {
-    "appId": "com.ququ.app",
-    "productName": "蛐蛐",
+    "appId": "com.koupen.ququ.app",
+    "productName": "口喷区区",
     "directories": {
       "output": "dist"
     },

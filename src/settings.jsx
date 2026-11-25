@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import "./index.css";
 import { toast, Toaster } from "sonner";
-import { Settings, Save, Eye, EyeOff, X, Loader2, TestTube, CheckCircle, XCircle, Mic, Shield } from "lucide-react";
+import { Settings, Save, Eye, EyeOff, X, Loader2, TestTube, CheckCircle, XCircle, Mic, Shield, FileText, FolderOpen, Sparkles } from "lucide-react";
 import { usePermissions } from "./hooks/usePermissions";
 import PermissionCard from "./components/ui/permission-card";
 
@@ -21,6 +21,21 @@ const SettingsPage = () => {
   const [showApiKey, setShowApiKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+
+  // 提示词模板库与专属术语词典状态
+  const [promptsDir, setPromptsDir] = useState("");
+  const [promptTemplates, setPromptTemplates] = useState([]);
+  const [activeCodingTemplate, setActiveCodingTemplate] = useState("01-AI编程通用结构化.md");
+  const [editingTemplateId, setEditingTemplateId] = useState("01-AI编程通用结构化.md");
+  const [editingTemplateContent, setEditingTemplateContent] = useState("");
+  const [glossary, setGlossary] = useState("");
+  const [savingPrompt, setSavingPrompt] = useState(false);
+  const [savingGlossary, setSavingGlossary] = useState(false);
+
+  // 历史语料库与二轮优化报告状态
+  const [historyStats, setHistoryStats] = useState({ total: 0, dailyCount: 0, codingCount: 0, dbPath: "" });
+  const [analyzingHabits, setAnalyzingHabits] = useState(false);
+  const [habitReport, setHabitReport] = useState("");
 
   // 权限管理
   const showAlert = (alert) => {
@@ -58,6 +73,31 @@ const SettingsPage = () => {
         // 检查是否使用自定义模型
         const predefinedModels = ["gpt-3.5-turbo", "gpt-4", "gpt-4-turbo", "gpt-4o", "gpt-4o-mini", "qwen3-30b-a3b-instruct-2507"];
         setCustomModel(!predefinedModels.includes(loadedSettings.ai_model));
+
+        // 加载本地提示词模板库与专属术语词典
+        if (window.electronAPI.getPromptTemplates) {
+          const promptData = await window.electronAPI.getPromptTemplates();
+          if (promptData && promptData.success) {
+            setPromptsDir(promptData.promptsDir || "");
+            setPromptTemplates(promptData.templates || []);
+            const activeTpl = promptData.activeCodingTemplate || "01-AI编程通用结构化.md";
+            setActiveCodingTemplate(activeTpl);
+            const initialEdit = (promptData.templates || []).find(t => t.filename === activeTpl) || (promptData.templates || [])[0];
+            if (initialEdit) {
+              setEditingTemplateId(initialEdit.filename);
+              setEditingTemplateContent(initialEdit.content);
+            }
+            setGlossary(promptData.glossary || "");
+          }
+        }
+
+        // 加载历史语料库统计
+        if (window.electronAPI.getHistoryStats) {
+          const stats = await window.electronAPI.getHistoryStats();
+          if (stats && stats.success) {
+            setHistoryStats(stats);
+          }
+        }
       }
     } catch (error) {
       console.error("加载设置失败:", error);
@@ -176,6 +216,92 @@ const SettingsPage = () => {
   const handleClose = () => {
     if (window.electronAPI) {
       window.electronAPI.hideSettingsWindow();
+    }
+  };
+
+  // 切换左 Ctrl 绑定的 AI Coding 模板
+  const handleChangeActiveCodingTemplate = async (filename) => {
+    setActiveCodingTemplate(filename);
+    try {
+      if (window.electronAPI) {
+        await window.electronAPI.setSetting('active_coding_template', filename);
+        toast.success(`左 Ctrl 已切换为模板：${filename.replace(/\.md$/i, '')}`);
+      }
+    } catch (error) {
+      toast.error("切换模板失败");
+    }
+  };
+
+  // 切换编辑器当前查看的模板
+  const handleSelectEditingTemplate = (filename) => {
+    setEditingTemplateId(filename);
+    const found = promptTemplates.find(t => t.filename === filename);
+    setEditingTemplateContent(found ? found.content : "");
+  };
+
+  // 保存当前编辑的 Prompt 模板
+  const handleSavePromptTemplate = async () => {
+    if (!editingTemplateId || !window.electronAPI?.savePromptTemplate) return;
+    try {
+      setSavingPrompt(true);
+      const res = await window.electronAPI.savePromptTemplate(editingTemplateId, editingTemplateContent);
+      if (res && res.success) {
+        setPromptTemplates(prev =>
+          prev.map(t => t.filename === editingTemplateId ? { ...t, content: editingTemplateContent } : t)
+        );
+        toast.success(`模板「${editingTemplateId}」已保存，立即生效`);
+      } else {
+        toast.error(res?.error || "保存模板失败");
+      }
+    } catch (error) {
+      toast.error("保存模板失败");
+    } finally {
+      setSavingPrompt(false);
+    }
+  };
+
+  // 保存专属术语词典
+  const handleSaveGlossary = async () => {
+    if (!window.electronAPI?.saveGlossary) return;
+    try {
+      setSavingGlossary(true);
+      const res = await window.electronAPI.saveGlossary(glossary);
+      if (res && res.success) {
+        toast.success("专属术语词典已保存，立即生效");
+      } else {
+        toast.error(res?.error || "保存词典失败");
+      }
+    } catch (error) {
+      toast.error("保存词典失败");
+    } finally {
+      setSavingGlossary(false);
+    }
+  };
+
+  // 打开本地 prompts 文件夹
+  const handleOpenPromptsFolder = async () => {
+    if (window.electronAPI?.openPromptsFolder) {
+      await window.electronAPI.openPromptsFolder();
+    }
+  };
+
+  // 一键基于历史语料分析说话习惯并生成 Prompt 二轮优化报告
+  const handleAnalyzeSpeakingHabits = async () => {
+    if (!window.electronAPI?.analyzeSpeakingHabits) return;
+    try {
+      setAnalyzingHabits(true);
+      toast.info("正在分析历史语料并生成二轮优化报告，请稍候...");
+      const res = await window.electronAPI.analyzeSpeakingHabits();
+      if (res && res.success) {
+        setHabitReport(res.report || "");
+        toast.success(`已分析 ${res.analyzedCount} 条记录，报告已保存到 prompts 目录！`);
+      } else {
+        toast.error(res?.error || "生成分析报告失败");
+      }
+    } catch (error) {
+      toast.error("分析失败: " + (error.message || "未知错误"));
+    } finally {
+      setAnalyzingHabits(false);
     }
   };
 
@@ -505,6 +631,160 @@ const SettingsPage = () => {
                   )}
                   <span>{saving ? "保存中..." : "保存设置"}</span>
                 </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 提示词模板库与专属术语词典 */}
+          <div className="mt-6 bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700">
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 chinese-title flex items-center space-x-2">
+                    <Sparkles className="w-4 h-4 text-purple-600" />
+                    <span>双热键提示词模板库 &amp; 术语词典</span>
+                  </h2>
+                  <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+                    单按 <strong>Alt</strong> = 日常对话模式；单按 <strong>左 Ctrl</strong> = AI 编程提示词模式（所有模板以 Markdown 存放在本地目录，方便并入知识库）。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenPromptsFolder}
+                  className="flex items-center space-x-1.5 px-3 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 rounded-lg transition-colors flex-shrink-0"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>打开模板目录</span>
+                </button>
+              </div>
+
+              {promptsDir && (
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-4 font-mono bg-gray-50 dark:bg-gray-900/50 px-3 py-1.5 rounded border border-gray-200 dark:border-gray-700">
+                  模板存放目录：{promptsDir}
+                </p>
+              )}
+
+              {/* 左 Ctrl 绑定的编程模板选择 */}
+              <div className="mb-5">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                  左 Ctrl 键默认使用的 AI 编程模板
+                </label>
+                <select
+                  value={activeCodingTemplate}
+                  onChange={(e) => handleChangeActiveCodingTemplate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                >
+                  {promptTemplates.filter(t => !t.isDaily).map(tpl => (
+                    <option key={tpl.filename} value={tpl.filename}>
+                      {tpl.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  往模板目录放入新的 .md 文件后重新打开设置即可出现在这里（含 {`{{TEXT}}`} 和 {`{{GLOSSARY}}`} 占位符）。
+                </p>
+              </div>
+
+              {/* 模板在线编辑区 */}
+              <div className="mb-5">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center space-x-1.5">
+                    <FileText className="w-4 h-4 text-blue-500" />
+                    <span>查看 / 编辑模板内容</span>
+                  </label>
+                  <select
+                    value={editingTemplateId}
+                    onChange={(e) => handleSelectEditingTemplate(e.target.value)}
+                    className="px-2.5 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  >
+                    {promptTemplates.map(tpl => (
+                      <option key={tpl.filename} value={tpl.filename}>
+                        {tpl.isDaily ? `[Alt] ${tpl.name}` : `[左Ctrl] ${tpl.name}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <textarea
+                  rows={8}
+                  value={editingTemplateContent}
+                  onChange={(e) => setEditingTemplateContent(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <div className="flex justify-end mt-2">
+                  <button
+                    type="button"
+                    onClick={handleSavePromptTemplate}
+                    disabled={savingPrompt || !editingTemplateId}
+                    className="flex items-center space-x-1.5 px-3 py-1.5 text-xs bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50"
+                  >
+                    {savingPrompt ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                    <span>{savingPrompt ? "保存中..." : "保存当前模板"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 专属术语词典 */}
+              <div className="pt-4 border-t border-gray-200 dark:border-gray-700">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                  专属术语词典（每行一个词，专治 ASR 同音错字）
+                </label>
+                <textarea
+                  rows={4}
+                  value={glossary}
+                  onChange={(e) => setGlossary(e.target.value)}
+                  placeholder={"Agent\n多Agent\nCLI\ndry-run\n飞书\n线索"}
+                  className="w-full px-3 py-2 text-xs font-mono border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <div className="flex items-center justify-between mt-2">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    会自动注入所有模板，解决如“A准→Agent、CII→CLI、线误→线索”等问题。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleSaveGlossary}
+                    disabled={savingGlossary}
+                    className="flex items-center space-x-1.5 px-3 py-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors disabled:opacity-50"
+                  >
+                    {savingGlossary ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                    <span>{savingGlossary ? "保存中..." : "保存词典"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 历史语料沉淀与 Prompt 二轮优化 */}
+              <div className="mt-5 pt-4 border-t border-gray-200 dark:border-gray-700">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                      历史语料库沉淀 &amp; Prompt 二轮优化
+                    </h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                      当前库内已沉淀 <strong>{historyStats.total}</strong> 条记录（日常对话 {historyStats.dailyCount} 条 / AI编程 {historyStats.codingCount} 条）
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAnalyzeSpeakingHabits}
+                    disabled={analyzingHabits}
+                    className="flex items-center space-x-1.5 px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors disabled:opacity-50 flex-shrink-0"
+                  >
+                    {analyzingHabits ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                    <span>{analyzingHabits ? "分析生成中..." : "分析习惯并生成优化报告"}</span>
+                  </button>
+                </div>
+                {historyStats.dbPath && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 font-mono bg-gray-50 dark:bg-gray-900/50 px-3 py-1 rounded border border-gray-200 dark:border-gray-700">
+                    SQLite 语料库：{historyStats.dbPath}
+                  </p>
+                )}
+                {habitReport && (
+                  <textarea
+                    readOnly
+                    rows={10}
+                    value={habitReport}
+                    className="mt-2 w-full px-3 py-2 text-xs font-mono border border-emerald-300 dark:border-emerald-700 rounded-lg bg-emerald-50/40 dark:bg-gray-900 text-gray-900 dark:text-gray-100"
+                  />
+                )}
               </div>
             </div>
           </div>

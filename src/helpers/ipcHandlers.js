@@ -1,4 +1,6 @@
-const { ipcMain } = require("electron");
+const { ipcMain, shell } = require("electron");
+const fs = require("fs");
+const path = require("path");
 
 class IPCHandlers {
   constructor(managers) {
@@ -9,6 +11,7 @@ class IPCHandlers {
     this.windowManager = managers.windowManager;
     this.hotkeyManager = managers.hotkeyManager;
     this.logger = managers.logger; // 添加logger引用
+    this.promptsDir = path.join(__dirname, "..", "..", "prompts");
     
     // 跟踪F2热键注册状态
     this.f2RegisteredSenders = new Set();
@@ -320,11 +323,13 @@ class IPCHandlers {
             return { success: true };
           }
           
-          const success = this.hotkeyManager.registerHotkey(hotkey, () => {
+          const success = this.hotkeyManager.registerHotkey(hotkey, (triggeredKey) => {
+            const actualKey = triggeredKey || hotkey;
+            const mode = actualKey === 'LeftCtrl' ? 'coding' : 'daily';
             // 只发送热键触发事件到主窗口，避免重复触发
-            this.logger.info(`热键 ${hotkey} 被触发，发送事件到主窗口`);
+            this.logger.info(`热键 ${actualKey} 被触发 (模式: ${mode})，发送事件到主窗口`);
             if (this.windowManager && this.windowManager.mainWindow && !this.windowManager.mainWindow.isDestroyed()) {
-              this.windowManager.mainWindow.webContents.send("hotkey-triggered", { hotkey });
+              this.windowManager.mainWindow.webContents.send("hotkey-triggered", { hotkey: actualKey, mode });
             }
           });
           
@@ -370,13 +375,13 @@ class IPCHandlers {
         if (this.hotkeyManager) {
           const hotkeys = this.hotkeyManager.getRegisteredHotkeys();
           // 返回第一个非F2的热键，或默认热键
-          const mainHotkey = hotkeys.find(key => key !== 'F2') || "CommandOrControl+Shift+Space";
+          const mainHotkey = hotkeys.find(key => key !== 'F2') || "Alt";
           return mainHotkey;
         }
-        return "CommandOrControl+Shift+Space";
+        return "Alt";
       } catch (error) {
         this.logger.error("获取当前热键失败:", error);
-        return "CommandOrControl+Shift+Space";
+        return "Alt";
       }
     });
 
@@ -910,6 +915,234 @@ class IPCHandlers {
         };
       }
     });
+
+    // 提示词模板库与专属术语词典管理
+    ipcMain.handle("get-prompt-templates", async () => {
+      try {
+        if (!fs.existsSync(this.promptsDir)) {
+          fs.mkdirSync(this.promptsDir, { recursive: true });
+        }
+        const files = fs.readdirSync(this.promptsDir)
+          .filter(f => f.endsWith(".md") && !f.includes("清单"))
+          .sort();
+        const templates = files.map(filename => {
+          const fullPath = path.join(this.promptsDir, filename);
+          const content = fs.readFileSync(fullPath, "utf-8");
+          const name = filename.replace(/\.md$/i, "");
+          return {
+            id: filename,
+            filename,
+            name,
+            isDaily: filename.startsWith("00-"),
+            content
+          };
+        });
+        const glossaryPath = path.join(this.promptsDir, "glossary.txt");
+        const glossary = fs.existsSync(glossaryPath)
+          ? fs.readFileSync(glossaryPath, "utf-8")
+          : "";
+        const activeCodingTemplate =
+          (await this.databaseManager.getSetting("active_coding_template")) ||
+          "01-AI编程通用结构化.md";
+        return {
+          success: true,
+          promptsDir: this.promptsDir,
+          templates,
+          glossary,
+          activeCodingTemplate
+        };
+      } catch (error) {
+        this.logger && this.logger.error && this.logger.error("读取提示词模板失败:", error);
+        return { success: false, error: error.message, templates: [], glossary: "" };
+      }
+    });
+
+    ipcMain.handle("save-prompt-template", async (event, filename, content) => {
+      try {
+        if (!filename || filename.includes("..") || filename.includes("/") || filename.includes("\\") || !filename.endsWith(".md")) {
+          throw new Error("非法的模板文件名");
+        }
+        if (!fs.existsSync(this.promptsDir)) {
+          fs.mkdirSync(this.promptsDir, { recursive: true });
+        }
+        const fullPath = path.join(this.promptsDir, filename);
+        fs.writeFileSync(fullPath, content || "", "utf-8");
+        this.logger && this.logger.info && this.logger.info("已保存提示词模板:", filename);
+        return { success: true };
+      } catch (error) {
+        this.logger && this.logger.error && this.logger.error("保存提示词模板失败:", error);
+        return { success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("save-glossary", async (event, content) => {
+      try {
+        if (!fs.existsSync(this.promptsDir)) {
+          fs.mkdirSync(this.promptsDir, { recursive: true });
+        }
+        const glossaryPath = path.join(this.promptsDir, "glossary.txt");
+        fs.writeFileSync(glossaryPath, content || "", "utf-8");
+        this.logger && this.logger.info && this.logger.info("已保存专属术语词典");
+        return { success: true };
+      } catch (error) {
+        this.logger && this.logger.error && this.logger.error("保存专属术语词典失败:", error);
+        return { success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("open-prompts-folder", async () => {
+      try {
+        if (!fs.existsSync(this.promptsDir)) {
+          fs.mkdirSync(this.promptsDir, { recursive: true });
+        }
+        await shell.openPath(this.promptsDir);
+        return { success: true, path: this.promptsDir };
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    });
+
+    // 获取历史语料库统计
+    ipcMain.handle("get-history-stats", async () => {
+      try {
+        const stats = this.databaseManager.getHistoryStats();
+        return { success: true, ...stats };
+      } catch (error) {
+        return { success: false, error: error.message, total: 0, dailyCount: 0, codingCount: 0, dbPath: "" };
+      }
+    });
+
+    // 基于历史语料库分析说话习惯 & 生成 Prompt 二轮优化建议（并落地 Markdown 到 prompts 目录）
+    ipcMain.handle("analyze-speaking-habits", async () => {
+      try {
+        const apiKey = await this.databaseManager.getSetting("ai_api_key");
+        if (!apiKey) {
+          return { success: false, error: "请先在上方配置并保存 AI API Key" };
+        }
+        const records = this.databaseManager.getTranscriptions(60, 0) || [];
+        if (records.length === 0) {
+          return { success: false, error: "历史库里还没有语音记录，先用 Alt 或左 Ctrl 录几条再来分析吧" };
+        }
+
+        const glossaryPath = path.join(this.promptsDir, "glossary.txt");
+        const currentGlossary = fs.existsSync(glossaryPath) ? fs.readFileSync(glossaryPath, "utf-8") : "";
+
+        const corpus = records
+          .map((r, idx) => {
+            const m = r.mode === "coding" ? "AI编程" : "日常对话";
+            const raw = (r.raw_text || r.text || "").trim();
+            const proc = (r.processed_text || "").trim();
+            return `${idx + 1}. [${m} | ${r.created_at || ""}]\n   原话: ${raw}${proc && proc !== raw ? `\n   优化后: ${proc}` : ""}`;
+          })
+          .join("\n");
+
+        const metaPrompt = `你是用户的“个人语音习惯与 Prompt 二轮优化顾问”。下面提供了用户最近的 ${records.length} 条真实口喷历史记录（包含 ASR 原始文本与当前优化结果），以及现有的专属术语词典。
+
+请你深度分析这些真实语料，输出一份**结构清晰、可直接复用并入知识库**的 Markdown 报告，包含以下 4 个部分：
+
+## 1. 高频 ASR 同音错字与建议新增词典（直接可复制到 glossary.txt）
+- 找出原话中反复出现或明显的识别错词（例如把技术词/项目词听错的情况），列出 \`错词 -> 正确词\` 对照表，并给出可直接追加进 \`glossary.txt\` 的词列表（每行一个词）。
+
+## 2. 用户的说话习惯与高频口癖画像
+- 总结用户的表达风格、高频口头禅、句式特点和常见的信息组织习惯。
+
+## 3. 用户的核心工作偏好与高频需求模式
+- 提炼用户在日常对话和 AI 编程场景下最常提的需求类型、偏好的协作方式、风控底线和验收习惯（例如是否喜欢先确认再改、偏爱分点、常用工具等）。
+
+## 4. Prompt 二轮优化落地建议
+- 针对「00-日常对话.md」和「01-AI编程通用结构化.md」分别给出具体的改进规则条款（直接给出可复制粘贴进模板的规则文本），让下次口喷更贴合用户个人风格。
+
+【当前专属术语词典】
+${currentGlossary || "（空）"}
+
+【近期历史语料（共 ${records.length} 条）】
+${corpus}`;
+
+        const baseUrl = (await this.databaseManager.getSetting("ai_base_url")) || "https://api.openai.com/v1";
+        const model = (await this.databaseManager.getSetting("ai_model")) || "gpt-3.5-turbo";
+
+        const response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: "user", content: metaPrompt }],
+            temperature: 0.3,
+            max_tokens: 3000,
+            stream: false
+          })
+        });
+
+        if (!response.ok) {
+          const errText = await response.text();
+          throw new Error(`AI 请求失败 (${response.status}): ${errText.slice(0, 200)}`);
+        }
+
+        const data = await response.json();
+        const reportBody = data.choices?.[0]?.message?.content?.trim();
+        if (!reportBody) {
+          throw new Error("AI 返回内容为空");
+        }
+
+        const nowStr = new Date().toLocaleString("zh-CN", { hour12: false });
+        const fullReport = `# 个人说话习惯与 Prompt 二轮优化报告\n\n> 生成时间：${nowStr}  \n> 分析样本：最近 ${records.length} 条语音记录（来源：\`${this.databaseManager.dbPath}\`）\n\n---\n\n${reportBody}\n`;
+        const reportPath = path.join(this.promptsDir, "个人说话习惯与Prompt二轮优化报告.md");
+        fs.writeFileSync(reportPath, fullReport, "utf-8");
+
+        return {
+          success: true,
+          report: fullReport,
+          reportPath,
+          analyzedCount: records.length
+        };
+      } catch (error) {
+        this.logger && this.logger.error && this.logger.error("分析说话习惯失败:", error);
+        return { success: false, error: error.message };
+      }
+    });
+  }
+
+  // 从 prompts/ 目录加载模板并注入专属术语词典
+  async buildPromptFromLibrary(text, mode) {
+    try {
+      const glossaryPath = path.join(this.promptsDir, "glossary.txt");
+      let glossaryText = "（无）";
+      if (fs.existsSync(glossaryPath)) {
+        const rawGlossary = fs.readFileSync(glossaryPath, "utf-8")
+          .split(/\r?\n/)
+          .map(line => line.trim())
+          .filter(Boolean);
+        if (rawGlossary.length > 0) {
+          glossaryText = rawGlossary.join("、");
+        }
+      }
+
+      let templateFilename = null;
+      if (mode === "coding") {
+        templateFilename =
+          (await this.databaseManager.getSetting("active_coding_template")) ||
+          "01-AI编程通用结构化.md";
+      } else if (mode === "daily" || mode === "optimize") {
+        templateFilename = "00-日常对话.md";
+      }
+
+      if (templateFilename) {
+        const templatePath = path.join(this.promptsDir, templateFilename);
+        if (fs.existsSync(templatePath)) {
+          const rawTemplate = fs.readFileSync(templatePath, "utf-8");
+          const rendered = rawTemplate
+            .replace(/\{\{GLOSSARY\}\}/g, glossaryText)
+            .replace(/\{\{TEXT\}\}/g, text);
+          return { prompt: rendered, templateFilename };
+        }
+      }
+    } catch (error) {
+      this.logger && this.logger.warn && this.logger.warn("加载本地提示词模板失败，回退内置模板:", error.message);
+    }
+    return null;
   }
 
   // AI文本处理方法
@@ -1011,15 +1244,20 @@ ${text}
       const baseUrl = await this.databaseManager.getSetting('ai_base_url') || 'https://api.openai.com/v1';
       const model = await this.databaseManager.getSetting('ai_model') || 'gpt-3.5-turbo';
 
+      // 优先从 E:\安装\QuQu\prompts\ 目录读取对应模式模板与专属术语词典
+      const libraryPrompt = await this.buildPromptFromLibrary(text, mode);
+      const finalPromptContent = libraryPrompt ? libraryPrompt.prompt : (prompts[mode] || prompts.optimize);
+      const activeTemplateName = libraryPrompt ? libraryPrompt.templateFilename : mode;
+
       const requestData = {
         model: model,
         messages: [
           {
             role: 'user',
-            content: prompts[mode] || prompts.optimize
+            content: finalPromptContent
           }
         ],
-        temperature: 0.3,
+        temperature: mode === 'coding' ? 0.2 : 0.3,
         max_tokens: 2000,
         stream: false
       };
@@ -1028,6 +1266,7 @@ ${text}
         baseUrl,
         model,
         mode,
+        template: activeTemplateName,
         inputText: text.substring(0, 100) + (text.length > 100 ? '...' : ''),
         requestData
       });

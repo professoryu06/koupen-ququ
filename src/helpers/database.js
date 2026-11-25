@@ -30,6 +30,8 @@ class DatabaseManager {
         text TEXT NOT NULL,
         raw_text TEXT,
         processed_text TEXT,
+        mode TEXT DEFAULT 'daily',
+        template_name TEXT,
         confidence REAL,
         language TEXT DEFAULT 'zh-CN',
         duration REAL,
@@ -38,6 +40,17 @@ class DatabaseManager {
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
+
+    // 兼容旧库平滑迁移：补齐 mode / template_name 字段
+    try {
+      const cols = this.db.prepare("PRAGMA table_info(transcriptions)").all().map(c => c.name);
+      if (!cols.includes("mode")) {
+        this.db.exec("ALTER TABLE transcriptions ADD COLUMN mode TEXT DEFAULT 'daily'");
+      }
+      if (!cols.includes("template_name")) {
+        this.db.exec("ALTER TABLE transcriptions ADD COLUMN template_name TEXT");
+      }
+    } catch (_) {}
 
     // 创建设置表
     this.db.exec(`
@@ -69,20 +82,35 @@ class DatabaseManager {
 
     const stmt = this.db.prepare(`
       INSERT INTO transcriptions (
-        text, raw_text, processed_text, confidence,
+        text, raw_text, processed_text, mode, template_name, confidence,
         language, duration, file_size
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     return stmt.run(
       text.trim(),
       data.raw_text || null,
       data.processed_text || null,
+      data.mode || 'daily',
+      data.template_name || null,
       data.confidence || 0,
       data.language || 'zh-CN',
       data.duration || 0,
       data.file_size || 0
     );
+  }
+
+  getHistoryStats() {
+    const totalRow = this.db.prepare("SELECT COUNT(*) as cnt FROM transcriptions").get();
+    const codingRow = this.db.prepare("SELECT COUNT(*) as cnt FROM transcriptions WHERE mode = 'coding'").get();
+    const total = totalRow ? totalRow.cnt : 0;
+    const codingCount = codingRow ? codingRow.cnt : 0;
+    return {
+      total,
+      codingCount,
+      dailyCount: Math.max(0, total - codingCount),
+      dbPath: this.dbPath
+    };
   }
 
   getTranscriptions(limit = 50, offset = 0) {

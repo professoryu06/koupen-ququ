@@ -2,6 +2,20 @@ const { app, globalShortcut, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
 const { spawn } = require("child_process");
 
+// 将用户数据与模型缓存统一放在应用安装目录（E盘），避免占用C盘
+app.setPath("userData", path.join(__dirname, "userdata"));
+if (!process.env.MODELSCOPE_CACHE) {
+  process.env.MODELSCOPE_CACHE = path.join(__dirname, "models");
+}
+
+// 单实例锁：防止重复打开多个蛐蛐进程；再次双击图标直接唤出已有窗口
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+  process.exit(0);
+}
+app.isQuitting = false;
+
 // 导入日志管理器
 const LogManager = require("./src/helpers/logManager");
 
@@ -118,12 +132,41 @@ const windowManager = new WindowManager();
 const databaseManager = new DatabaseManager();
 const clipboardManager = new ClipboardManager(logger); // 传递logger实例
 const funasrManager = new FunASRManager(logger); // 传递logger实例
-const trayManager = new TrayManager();
-const hotkeyManager = new HotkeyManager();
+const trayManager = new TrayManager(logger);
+const hotkeyManager = new HotkeyManager(logger);
 
 // 初始化数据库
 const dataDirectory = environmentManager.ensureDataDirectory();
 databaseManager.initialize(dataDirectory);
+
+// 首次在新电脑启动时，自动从本地 .env（不会被 Git 提交）预填 API 配置，做到开箱即用
+try {
+  const fs = require("fs");
+  const envFile = path.join(__dirname, ".env");
+  if (fs.existsSync(envFile)) {
+    require("dotenv").config({ path: envFile });
+  }
+  const existingKey = databaseManager.getSetting("ai_api_key");
+  const envKey = (process.env.AI_API_KEY || "").trim();
+  if (!existingKey && envKey && !envKey.includes("在这里填入") && !envKey.includes("your-api-key")) {
+    databaseManager.setSetting("ai_api_key", envKey);
+    logger.info("已从本地 .env 自动导入 AI API Key");
+  }
+  if (!databaseManager.getSetting("ai_base_url")) {
+    databaseManager.setSetting("ai_base_url", (process.env.AI_BASE_URL || "https://api.deepseek.com/v1").trim());
+  }
+  if (!databaseManager.getSetting("ai_model")) {
+    databaseManager.setSetting("ai_model", (process.env.AI_MODEL || "deepseek-chat").trim());
+  }
+  if (databaseManager.getSetting("enable_ai_optimization") === null) {
+    databaseManager.setSetting("enable_ai_optimization", process.env.ENABLE_AI_OPTIMIZATION !== "false");
+  }
+  if (!databaseManager.getSetting("active_coding_template")) {
+    databaseManager.setSetting("active_coding_template", (process.env.ACTIVE_CODING_TEMPLATE || "01-AI编程通用结构化.md").trim());
+  }
+} catch (envSeedErr) {
+  logger.warn("读取 .env 预配置时忽略异常:", envSeedErr.message);
+}
 
 // 使用所有管理器初始化IPC处理器
 const ipcHandlers = new IPCHandlers({
@@ -175,10 +218,11 @@ async function startApp() {
     logger.warn("FunASR在启动时不可用，这不是关键问题", err);
   });
 
-  // 创建主窗口
+  // 创建主窗口（开机自启传 --hidden 时直接静默常驻系统托盘，不弹大窗挡视线）
+  const startHidden = process.argv.includes("--hidden");
   try {
-    logger.info('创建主窗口...');
-    await windowManager.createMainWindow();
+    logger.info('创建主窗口...', { startHidden });
+    await windowManager.createMainWindow(startHidden);
     logger.info('主窗口创建成功');
   } catch (error) {
     logger.error("创建主窗口时出错:", error);
@@ -202,11 +246,31 @@ async function startApp() {
   trayManager.setCreateControlPanelCallback(() =>
     windowManager.createControlPanelWindow()
   );
+  trayManager.setMenuCallbacks({
+    onOpenSettings: () => windowManager.showSettingsWindow(),
+    onOpenHistory: () => windowManager.showHistoryWindow(),
+    onOpenPromptsDir: () => {
+      const { shell } = require("electron");
+      shell.openPath(path.join(__dirname, "prompts"));
+    },
+    onQuit: () => {
+      app.isQuitting = true;
+      app.quit();
+    }
+  });
   await trayManager.createTray();
   logger.info('系统托盘设置完成');
 
   logger.info('应用启动完成');
 }
+
+// 再次启动（如双击桌面图标）时唤出已有主窗口
+app.on("second-instance", () => {
+  if (windowManager && windowManager.mainWindow) {
+    windowManager.mainWindow.show();
+    windowManager.mainWindow.focus();
+  }
+});
 
 // 应用事件处理器
 app.whenReady().then(() => {
@@ -214,9 +278,14 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
+  // 常驻系统托盘，只有明确点「退出」时才关闭应用
+  if (app.isQuitting && process.platform !== "darwin") {
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  app.isQuitting = true;
 });
 
 app.on("activate", () => {
@@ -226,6 +295,7 @@ app.on("activate", () => {
 });
 
 app.on("will-quit", () => {
+  hotkeyManager.unregisterAllHotkeys();
   globalShortcut.unregisterAll();
 });
 

@@ -1,4 +1,7 @@
 const { globalShortcut } = require('electron');
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
 
 class HotkeyManager {
   constructor(logger = null) {
@@ -8,6 +11,7 @@ class HotkeyManager {
     this.onF2DoubleClick = null;
     this.isRecording = false;
     this.logger = logger;
+    this.altHookProcess = null;
     
     // 简化的热键防抖机制
     this.lastHotkeyTrigger = new Map();
@@ -105,19 +109,29 @@ class HotkeyManager {
       return true; // 返回成功，因为热键已经注册
     }
 
-    // 创建带简单防抖的回调函数
-    const debouncedCallback = () => {
+    // 创建带简单防抖的回调函数（按触发按键独立防抖，支持 Alt / LeftCtrl 双热键）
+    const debouncedCallback = (triggeredKey) => {
+      const actualKey = triggeredKey || hotkey;
       const now = Date.now();
-      const lastTrigger = this.lastHotkeyTrigger.get(hotkey) || 0;
+      const lastTrigger = this.lastHotkeyTrigger.get(actualKey) || 0;
       
       // 简单防抖：防止意外的快速重复触发
       if (now - lastTrigger < this.hotkeyDebounceTime) {
         return;
       }
       
-      this.lastHotkeyTrigger.set(hotkey, now);
-      callback();
+      this.lastHotkeyTrigger.set(actualKey, now);
+      callback(actualKey);
     };
+
+    // Windows 独立 Alt 键使用底层键盘钩子监听（Electron globalShortcut 不支持单独修饰键）
+    if (process.platform === 'win32' && hotkey === 'Alt') {
+      const success = this._startWindowsAltHook(debouncedCallback);
+      if (success) {
+        this.registeredHotkeys.set(hotkey, debouncedCallback);
+      }
+      return success;
+    }
 
     const success = globalShortcut.register(hotkey, debouncedCallback);
     
@@ -135,13 +149,83 @@ class HotkeyManager {
     }
   }
 
+  _startWindowsAltHook(callback) {
+    this._stopWindowsAltHook();
+
+    const projectRoot = path.join(__dirname, '..', '..');
+    const scriptPath = path.join(projectRoot, 'alt_hotkey_listener.py');
+    const venvPython = path.join(projectRoot, '.venv', 'Scripts', 'python.exe');
+    const pythonCmd = fs.existsSync(venvPython) ? venvPython : 'python';
+
+    if (!fs.existsSync(scriptPath)) {
+      if (this.logger && this.logger.error) {
+        this.logger.error(`独立 Alt 监听脚本不存在: ${scriptPath}`);
+      }
+      return false;
+    }
+
+    try {
+      this.altHookProcess = spawn(pythonCmd, [scriptPath], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+
+      this.altHookProcess.stdout.on('data', (data) => {
+        const lines = data.toString().split(/\r?\n/);
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (trimmed === 'TRIGGER' || trimmed === 'TRIGGER:Alt') {
+            callback('Alt');
+          } else if (trimmed === 'TRIGGER:LeftCtrl') {
+            callback('LeftCtrl');
+          } else if (trimmed === 'READY' && this.logger && this.logger.info) {
+            this.logger.info('Windows 双独立热键全局钩子已就绪 (Alt=日常对话, LeftCtrl=AI编程提示词)');
+          }
+        }
+      });
+
+      this.altHookProcess.stderr.on('data', (data) => {
+        if (this.logger && this.logger.error) {
+          this.logger.error('Alt 键监听进程错误:', data.toString());
+        }
+      });
+
+      this.altHookProcess.on('close', () => {
+        this.altHookProcess = null;
+      });
+
+      if (this.logger && this.logger.info) {
+        this.logger.info('热键 Alt（Windows 独立钩子）注册成功');
+      }
+      return true;
+    } catch (error) {
+      if (this.logger && this.logger.error) {
+        this.logger.error('启动 Windows 独立 Alt 钩子失败:', error);
+      }
+      return false;
+    }
+  }
+
+  _stopWindowsAltHook() {
+    if (this.altHookProcess) {
+      try {
+        this.altHookProcess.kill();
+      } catch (_) {}
+      this.altHookProcess = null;
+    }
+  }
+
   /**
    * 注销热键
    * @param {string} hotkey - 热键组合
    */
   unregisterHotkey(hotkey) {
     if (this.registeredHotkeys.has(hotkey)) {
-      globalShortcut.unregister(hotkey);
+      if (process.platform === 'win32' && hotkey === 'Alt') {
+        this._stopWindowsAltHook();
+      } else {
+        globalShortcut.unregister(hotkey);
+      }
       this.registeredHotkeys.delete(hotkey);
       if (this.logger && this.logger.info) {
         this.logger.info(`热键 ${hotkey} 已注销`);
@@ -155,6 +239,7 @@ class HotkeyManager {
    * 注销所有热键
    */
   unregisterAllHotkeys() {
+    this._stopWindowsAltHook();
     globalShortcut.unregisterAll();
     this.registeredHotkeys.clear();
     this.f2ClickTimes = [];

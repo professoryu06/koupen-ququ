@@ -9,12 +9,14 @@ export const useRecording = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
+  const [activeMode, setActiveMode] = useState('daily');
   const [error, setError] = useState(null);
   const [audioData, setAudioData] = useState(null);
 
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const streamRef = useRef(null);
+  const activeModeRef = useRef('daily');
   
   // 添加防重复处理机制
   const processingRef = useRef({ isProcessingAudio: false, lastProcessTime: 0 });
@@ -22,10 +24,12 @@ export const useRecording = () => {
   // 使用模型状态Hook
   const modelStatus = useModelStatus();
 
-  // 开始录音
-  const startRecording = useCallback(async () => {
+  // 开始录音（mode: 'daily' 日常对话 | 'coding' AI编程提示词）
+  const startRecording = useCallback(async (mode = 'daily') => {
     try {
       setError(null);
+      activeModeRef.current = mode || 'daily';
+      setActiveMode(activeModeRef.current);
 
       // 检查FunASR是否就绪
       if (!modelStatus.isReady) {
@@ -159,15 +163,16 @@ export const useRecording = () => {
               // 从设置中读取是否启用AI优化
               const useAI = await window.electronAPI.getSetting('enable_ai_optimization', true);
 
-              let finalData = { ...transcriptionData };
+              const currentMode = activeModeRef.current || 'daily';
+              let finalData = { ...transcriptionData, mode: currentMode };
 
               if (useAI) {
                 try {
                   if (window.electronAPI && window.electronAPI.log) {
-                    window.electronAPI.log('info', '开始AI文本优化:', raw_text.substring(0, 50) + '...');
+                    window.electronAPI.log('info', `开始AI文本优化 (模式: ${currentMode}):`, raw_text.substring(0, 50) + '...');
                   }
                   
-                  const result = await window.electronAPI.processText(raw_text, 'optimize');
+                  const result = await window.electronAPI.processText(raw_text, currentMode);
 
                   if (result && result.success) {
                     const processed_text = result.text;
@@ -372,6 +377,7 @@ export const useRecording = () => {
     isRecording,
     isProcessing,
     isOptimizing,
+    activeMode,
     error,
     audioData,
     startRecording,

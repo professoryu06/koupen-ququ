@@ -51,7 +51,8 @@ class FunASRManager {
 
   getFunASRServerPath() {
     // 获取FunASR服务器脚本路径
-    if (process.env.NODE_ENV === "development") {
+    const isUnpackaged = process.env.NODE_ENV === "development" || !require("electron").app.isPackaged;
+    if (isUnpackaged) {
       return path.join(__dirname, "..", "..", "funasr_server.py");
     } else {
       return path.join(
@@ -137,8 +138,9 @@ class FunASRManager {
       PYTHONIOENCODING: 'utf-8',
       PYTHONUNBUFFERED: '1',
       
-      // 设置用户数据目录用于日志
-      ELECTRON_USER_DATA: require('electron').app.getPath('userData')
+      // 设置用户数据目录用于日志，以及模型缓存目录（放在安装目录下避免占用C盘）
+      ELECTRON_USER_DATA: require('electron').app.getPath('userData'),
+      MODELSCOPE_CACHE: process.env.MODELSCOPE_CACHE || path.join(__dirname, '..', '..', 'models')
     };
     
     if (isUsingEmbedded) {
@@ -232,7 +234,7 @@ class FunASRManager {
    */
   getModelCachePath() {
     const baseCachePath =
-      process.env.MODELSCOPE_CACHE || path.join(os.homedir(), '.cache', 'modelscope');
+      process.env.MODELSCOPE_CACHE || path.join(__dirname, '..', '..', 'models');
 
     // 可能的候选路径 - 添加 hub/models/damo 路径
     const candidates = [
@@ -433,7 +435,8 @@ class FunASRManager {
     /**
      * 获取下载脚本路径
      */
-    if (process.env.NODE_ENV === "development") {
+    const isUnpackaged = process.env.NODE_ENV === "development" || !require("electron").app.isPackaged;
+    if (isUnpackaged) {
       return path.join(__dirname, "..", "..", "download_models.py");
     } else {
       return path.join(
@@ -862,9 +865,10 @@ class FunASRManager {
       }
     }
 
-    // 如果嵌入式Python不可用，在开发模式下回退到系统Python
-    if (process.env.NODE_ENV === "development") {
-      this.logger.warn && this.logger.warn('开发模式：回退到系统Python');
+    // 如果嵌入式Python不可用，在开发或未打包模式下回退到本地 .venv / 系统 Python
+    const isUnpackaged = process.env.NODE_ENV === "development" || !require("electron").app.isPackaged;
+    if (isUnpackaged) {
+      this.logger.warn && this.logger.warn('未打包模式：使用本地 .venv / 系统Python');
       return await this.findPythonExecutableWithFallback();
     }
 
@@ -879,7 +883,8 @@ class FunASRManager {
     const projectRoot = path.join(__dirname, "..", "..");
       
     const possiblePaths = [
-      // 优先使用 uv 虚拟环境中的 Python
+      // 优先使用 uv 虚拟环境中的 Python (兼容 Windows 与 macOS/Linux)
+      path.join(projectRoot, ".venv", "Scripts", "python.exe"),
       path.join(projectRoot, ".venv", "bin", "python3.11"),
       path.join(projectRoot, ".venv", "bin", "python3"),
       path.join(projectRoot, ".venv", "bin", "python"),

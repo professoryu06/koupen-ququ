@@ -8,7 +8,7 @@ import { useRecording } from "./hooks/useRecording";
 import { useTextProcessing } from "./hooks/useTextProcessing";
 import { useModelStatus } from "./hooks/useModelStatus";
 import { usePermissions } from "./hooks/usePermissions";
-import { Mic, MicOff, Settings, History, Copy, Download } from "lucide-react";
+import { Mic, MicOff, Settings, History, Copy, Download, Minus } from "lucide-react";
 import SettingsPanel from "./components/SettingsPanel";
 import { ModelDownloadProgress } from "./components/ui/model-status-indicator";
 
@@ -227,6 +227,7 @@ export default function App() {
     isRecording,
     isProcessing: isRecordingProcessing,
     isOptimizing,
+    activeMode,
     startRecording,
     stopRecording,
     error: recordingError
@@ -315,12 +316,13 @@ export default function App() {
       toast.success("🤖 AI文本优化完成并已自动粘贴！");
       console.log('AI优化文本已设置:', optimizedResult.text);
     } else {
-      console.warn('AI优化结果无效，使用原始文本:', optimizedResult);
-      // 如果AI优化失败，则粘贴原始文本
-      if (originalText) {
-        console.log("📋 AI优化失败，粘贴原始文本:", originalText);
-        await safePaste(originalText);
-        toast.info("AI优化失败，已粘贴原始识别文本");
+      console.warn('AI优化未启用或结果无效，使用原始文本:', optimizedResult);
+      // 如果未启用AI优化或AI优化失败，优先粘贴本次回调携带的原始文本
+      const fallbackText = (optimizedResult && optimizedResult.text) || originalText;
+      if (fallbackText) {
+        console.log("📋 粘贴原始文本:", fallbackText);
+        await safePaste(fallbackText);
+        toast.info("已自动粘贴语音识别文本");
       }
     }
   }, [safePaste, originalText]);
@@ -404,8 +406,8 @@ export default function App() {
     }
   }, [modelStatus]);
 
-  // 切换录音状态
-  const toggleRecording = useCallback(() => {
+  // 切换录音状态（mode: 'daily' 日常对话 | 'coding' AI编程提示词）
+  const toggleRecording = useCallback((mode = 'daily') => {
     // 检查模型状态
     if (modelStatus.stage === 'need_download') {
       toast.warning("📥 请先下载AI模型文件");
@@ -433,7 +435,7 @@ export default function App() {
     }
 
     if (!isRecording && !isRecordingProcessing) {
-      startRecording();
+      startRecording(mode);
     } else if (isRecording) {
       stopRecording();
     }
@@ -456,8 +458,8 @@ export default function App() {
 
     const initializeHotkey = async () => {
       try {
-        // 注册默认热键 CommandOrControl+Shift+Space
-        const success = await registerHotkey('CommandOrControl+Shift+Space');
+        // 注册默认热键 Alt
+        const success = await registerHotkey('Alt');
         if (success) {
           console.log('主窗口热键注册成功');
         } else {
@@ -501,11 +503,12 @@ export default function App() {
   // 监听全局热键触发事件
   useEffect(() => {
     if (window.electronAPI) {
-      // 监听传统热键触发
+      // 监听双独立热键触发（Alt=日常对话, LeftCtrl=AI编程提示词）
       const unsubscribeHotkey = window.electronAPI.onHotkeyTriggered((event, data) => {
         console.log('收到热键触发事件:', data);
         console.log('当前录音状态:', isRecording, '处理状态:', isRecordingProcessing);
-        toggleRecording();
+        const targetMode = data?.mode || (data?.hotkey === 'LeftCtrl' ? 'coding' : 'daily');
+        toggleRecording(targetMode);
       });
 
       // 监听旧的toggle事件（保持兼容性）
@@ -640,9 +643,14 @@ export default function App() {
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
         >
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 chinese-title">
-            蛐蛐
-          </h1>
+          <div className="flex flex-col">
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 chinese-title leading-tight">
+              口喷区区
+            </h1>
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">
+              口喷蛐蛐 · QuQu
+            </span>
+          </div>
           <div className="flex items-center space-x-3 non-draggable">
             <Tooltip content="历史记录" position="bottom">
               <button
@@ -658,6 +666,14 @@ export default function App() {
                 className="p-3 hover:bg-white/70 dark:hover:bg-gray-700/70 rounded-xl transition-colors shadow-sm"
               >
                 <Settings className="w-6 h-6 text-gray-700 dark:text-gray-300" />
+              </button>
+            </Tooltip>
+            <Tooltip content="隐藏到右下角托盘（后台继续响应快捷键）" position="bottom">
+              <button
+                onClick={handleClose}
+                className="p-3 hover:bg-white/70 dark:hover:bg-gray-700/70 rounded-xl transition-colors shadow-sm"
+              >
+                <Minus className="w-6 h-6 text-gray-700 dark:text-gray-300" />
               </button>
             </Tooltip>
           </div>
@@ -714,13 +730,17 @@ export default function App() {
             ) : !modelStatus.isReady ? (
               "模型未就绪，请稍候..."
             ) : micState === "recording" ? (
-              "正在录音，再次点击停止"
+              activeMode === 'coding'
+                ? "⚡ AI编程提示词模式 · 录音中（再按左Ctrl停止）"
+                : "🎤 日常对话模式 · 录音中（再按Alt停止）"
             ) : micState === "processing" ? (
               "正在识别语音..."
             ) : micState === "optimizing" ? (
-              "AI正在优化文本，请稍候..."
+              activeMode === 'coding'
+                ? "⚡ AI正在提炼精准编程提示词..."
+                : "AI正在优化文本，请稍候..."
             ) : (
-              `点击麦克风或按 ${hotkey} 开始录音`
+              "按 Alt 日常对话 · 按 左Ctrl 出AI编程提示词"
             )}
           </p>
         </div>

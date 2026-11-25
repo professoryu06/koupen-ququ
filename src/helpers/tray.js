@@ -7,7 +7,12 @@ class TrayManager {
     this.mainWindow = null;
     this.controlPanelWindow = null;
     this.createControlPanelCallback = null;
+    this.menuCallbacks = {};
     this.logger = logger;
+  }
+
+  setMenuCallbacks(callbacks = {}) {
+    this.menuCallbacks = callbacks;
   }
 
   setWindows(mainWindow, controlPanelWindow) {
@@ -37,7 +42,7 @@ class TrayManager {
       }
 
       this.tray = new Tray(trayIcon);
-      this.tray.setToolTip("蛐蛐 - 中文语音转文字");
+      this.tray.setToolTip("口喷区区（口喷蛐蛐）- Alt日常 / 左Ctrl AI编程");
 
       // 创建上下文菜单
       this.updateContextMenu();
@@ -66,14 +71,17 @@ class TrayManager {
   }
 
   getTrayIconPath() {
-    const isDev = process.env.NODE_ENV === "development";
-    
-    if (isDev) {
-      return path.join(__dirname, "..", "..", "assets", "icon.png");
-    } else {
-      // 生产环境路径
-      return path.join(process.resourcesPath, "assets", "icon.png");
+    const fs = require("fs");
+    const candidates = [
+      path.join(__dirname, "..", "..", "assets", process.platform === "win32" ? "icon.ico" : "icon.png"),
+      path.join(__dirname, "..", "..", "assets", "icon.png"),
+      path.join(process.resourcesPath, "assets", "icon.ico"),
+      path.join(process.resourcesPath, "assets", "icon.png"),
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) return p;
     }
+    return candidates[0];
   }
 
   updateContextMenu() {
@@ -81,41 +89,53 @@ class TrayManager {
 
     const contextMenu = Menu.buildFromTemplate([
       {
-        label: "显示主窗口",
+        label: "显示 / 隐藏主窗口",
         click: () => {
           if (this.mainWindow) {
-            this.mainWindow.show();
-            this.mainWindow.focus();
+            if (this.mainWindow.isVisible()) {
+              this.mainWindow.hide();
+            } else {
+              this.mainWindow.show();
+              this.mainWindow.focus();
+            }
           }
         }
       },
       {
-        label: "控制面板",
+        label: "打开设置（模板与词典）",
         click: () => {
-          if (this.controlPanelWindow) {
-            this.controlPanelWindow.show();
-            this.controlPanelWindow.focus();
-          } else if (this.createControlPanelCallback) {
-            this.createControlPanelCallback().then(() => {
-              if (this.controlPanelWindow) {
-                this.controlPanelWindow.show();
-              }
-            });
+          if (this.menuCallbacks.onOpenSettings) {
+            this.menuCallbacks.onOpenSettings();
+          }
+        }
+      },
+      {
+        label: "查看转录历史",
+        click: () => {
+          if (this.menuCallbacks.onOpenHistory) {
+            this.menuCallbacks.onOpenHistory();
+          }
+        }
+      },
+      {
+        label: "打开提示词目录",
+        click: () => {
+          if (this.menuCallbacks.onOpenPromptsDir) {
+            this.menuCallbacks.onOpenPromptsDir();
           }
         }
       },
       { type: "separator" },
       {
-        label: "关于",
+        label: "退出蛐蛐",
         click: () => {
-          // TODO: 显示关于对话框
-        }
-      },
-      { type: "separator" },
-      {
-        label: "退出",
-        click: () => {
-          require("electron").app.quit();
+          if (this.menuCallbacks.onQuit) {
+            this.menuCallbacks.onQuit();
+          } else {
+            const { app } = require("electron");
+            app.isQuitting = true;
+            app.quit();
+          }
         }
       }
     ]);

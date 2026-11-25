@@ -31,6 +31,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
   processText: (text, mode) => ipcRenderer.invoke("process-text", text, mode),
   checkAIStatus: (testConfig) => ipcRenderer.invoke("check-ai-status", testConfig),
 
+  // 提示词模板库与专属术语词典
+  getPromptTemplates: () => ipcRenderer.invoke("get-prompt-templates"),
+  savePromptTemplate: (filename, content) => ipcRenderer.invoke("save-prompt-template", filename, content),
+  saveGlossary: (content) => ipcRenderer.invoke("save-glossary", content),
+  openPromptsFolder: () => ipcRenderer.invoke("open-prompts-folder"),
+  getHistoryStats: () => ipcRenderer.invoke("get-history-stats"),
+  analyzeSpeakingHabits: () => ipcRenderer.invoke("analyze-speaking-habits"),
+
   // 剪贴板操作
   pasteText: (text) => ipcRenderer.invoke("paste-text", text),
   copyText: (text) => ipcRenderer.invoke("copy-text", text),
