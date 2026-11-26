@@ -24,11 +24,12 @@
 
 ---
 
-## 🚀 新电脑 3 步开箱即用安装指南（Windows）
+## 🚀 新电脑开箱即用安装指南（Windows）
 
-### 前置条件
-* 已安装 **Git** 和 **Node.js 18+**（[nodejs.org](https://nodejs.org/)）
-* 无需安装 Visual Studio C++ 工具链（安装脚本自动拉取 Electron 36.5.0 预编译二进制）
+> 🤖 **最省事方式（直接扔给新电脑上的 AI Agent 自动装）**：  
+> 打开 **[AGENT_INSTALL_PROMPT.md](./AGENT_INSTALL_PROMPT.md)**，把里面的整段 Prompt 复制发给新电脑的 Antigravity / T3 Code / Claude Code / Cursor，即可全自动完成克隆、避坑装依赖、下模型到非 C 盘、配 `.env`、建快捷方式、设开机自启与日志验收！
+
+### 手动 3 步安装（前置条件：Git + Node.js 18+）
 
 ### 第 1 步：把仓库克隆到非 C 盘软件目录（例如 `E:\安装\口喷区区`）
 
