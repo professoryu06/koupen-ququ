@@ -26,9 +26,9 @@
 - 在安装目录执行 `uv sync`（仓库已锁定 `.python-version` 为 3.11 和 `uv.lock`）。
 - 显式设置环境变量 `MODELSCOPE_CACHE=<安装目录>\models` 后执行 `uv run python download_models.py`，等待全部 3 个模型（ASR / VAD / 标点）下载完成，并核实 `C:\Users\<用户名>\.cache\modelscope` 未被创建。
 
-### 5. 预配 `.env`、桌面快捷方式与开机静默自启
-- 从 `.env.example` 复制生成 `.env`（保留默认 `AI_BASE_URL=https://api.deepseek.com/v1`、`AI_MODEL=deepseek-chat`、`ENABLE_AI_OPTIMIZATION=true`、`ACTIVE_CODING_TEMPLATE=01-AI编程通用结构化.md`）。
-- 如果我下面提供了 API Key，直接写入 `.env` 的 `AI_API_KEY=`；如果没提供，保留占位符并在最后提醒我填写。
+### 5. 预配 `.env`（默认走 CodeBuddy CLI 积分）、桌面快捷方式与开机静默自启
+- 从 `.env.example` 复制生成 `.env`（默认 `AI_PROVIDER=codebuddy_cli`、`CODEBUDDY_MODEL=deepseek-v4.1-flash`、`ENABLE_AI_OPTIMIZATION=true`、`ACTIVE_CODING_TEMPLATE=01-AI编程通用结构化.md`）。
+- 检查本机是否已安装 `codebuddy` CLI（如未安装且我没提供 HTTP API Key，提醒我安装或登录 `codebuddy`）；如果我下面提供了 `AI_API_KEY`，则写入 `.env` 并把 `AI_PROVIDER` 设为 `openai_api`。
 - 在当前系统真实桌面目录（`[Environment]::GetFolderPath('Desktop')`）创建带图标快捷方式 `口喷区区.lnk`：
   - TargetPath：`<安装目录>\node_modules\electron\dist\electron.exe`
   - Arguments：`.`

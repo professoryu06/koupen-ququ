@@ -1,5 +1,7 @@
 const { ipcMain, shell } = require("electron");
+const { spawn } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 class IPCHandlers {
@@ -1015,10 +1017,7 @@ class IPCHandlers {
     // 基于历史语料库分析说话习惯 & 生成 Prompt 二轮优化建议（并落地 Markdown 到 prompts 目录）
     ipcMain.handle("analyze-speaking-habits", async () => {
       try {
-        const apiKey = await this.databaseManager.getSetting("ai_api_key");
-        if (!apiKey) {
-          return { success: false, error: "请先在上方配置并保存 AI API Key" };
-        }
+        const provider = (await this.databaseManager.getSetting("ai_provider")) || "codebuddy_cli";
         const records = this.databaseManager.getTranscriptions(60, 0) || [];
         if (records.length === 0) {
           return { success: false, error: "历史库里还没有语音记录，先用 Alt 或左 Ctrl 录几条再来分析吧" };
@@ -1058,31 +1057,47 @@ ${currentGlossary || "（空）"}
 【近期历史语料（共 ${records.length} 条）】
 ${corpus}`;
 
-        const baseUrl = (await this.databaseManager.getSetting("ai_base_url")) || "https://api.openai.com/v1";
-        const model = (await this.databaseManager.getSetting("ai_model")) || "gpt-3.5-turbo";
+        let reportBody = "";
+        if (provider === "codebuddy_cli") {
+          const cbModel = (await this.databaseManager.getSetting("codebuddy_model")) || "deepseek-v4.1-flash";
+          const cliRes = await this.invokeCodeBuddyCLI(metaPrompt, {
+            model: cbModel,
+            systemPrompt: "你是专业的个人语音习惯与 Prompt 二轮优化顾问，请直接输出完整的 Markdown 报告，不要调用任何工具。",
+            effort: "low",
+            timeoutMs: 90000
+          });
+          reportBody = cliRes.text;
+        } else {
+          const apiKey = await this.databaseManager.getSetting("ai_api_key");
+          if (!apiKey) {
+            return { success: false, error: "请先在上方配置并保存 AI API Key，或切换为 CodeBuddy CLI 模式" };
+          }
+          const baseUrl = (await this.databaseManager.getSetting("ai_base_url")) || "https://api.openai.com/v1";
+          const model = (await this.databaseManager.getSetting("ai_model")) || "gpt-3.5-turbo";
 
-        const response = await fetch(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            model,
-            messages: [{ role: "user", content: metaPrompt }],
-            temperature: 0.3,
-            max_tokens: 3000,
-            stream: false
-          })
-        });
+          const response = await fetch(`${baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              model,
+              messages: [{ role: "user", content: metaPrompt }],
+              temperature: 0.3,
+              max_tokens: 3000,
+              stream: false
+            })
+          });
 
-        if (!response.ok) {
-          const errText = await response.text();
-          throw new Error(`AI 请求失败 (${response.status}): ${errText.slice(0, 200)}`);
+          if (!response.ok) {
+            const errText = await response.text();
+            throw new Error(`AI 请求失败 (${response.status}): ${errText.slice(0, 200)}`);
+          }
+
+          const data = await response.json();
+          reportBody = data.choices?.[0]?.message?.content?.trim();
         }
-
-        const data = await response.json();
-        const reportBody = data.choices?.[0]?.message?.content?.trim();
         if (!reportBody) {
           throw new Error("AI 返回内容为空");
         }
@@ -1101,6 +1116,116 @@ ${corpus}`;
       } catch (error) {
         this.logger && this.logger.error && this.logger.error("分析说话习惯失败:", error);
         return { success: false, error: error.message };
+      }
+    });
+  }
+
+  // 解析本机 CodeBuddy CLI 入口（Windows 直接定位 JS 入口避开 cmd.exe 引号转义问题）
+  resolveCodeBuddyCLI() {
+    if (process.platform === "win32") {
+      const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+      const entryCandidates = [
+        path.join(appData, "npm", "node_modules", "@tencent-ai", "codebuddy-code", "bin", "codebuddy"),
+        path.join(os.homedir(), "AppData", "Roaming", "npm", "node_modules", "@tencent-ai", "codebuddy-code", "bin", "codebuddy")
+      ];
+      for (const entryPath of entryCandidates) {
+        if (fs.existsSync(entryPath)) {
+          return { command: "node", prefixArgs: [entryPath] };
+        }
+      }
+      return { command: "codebuddy.cmd", prefixArgs: [], shell: true };
+    }
+    return { command: "codebuddy", prefixArgs: [], shell: false };
+  }
+
+  // 通过 CodeBuddy CLI 非交互模式调用（消耗 CodeBuddy 积分，禁用工具/MCP/会话落盘以省积分并提速）
+  invokeCodeBuddyCLI(prompt, options = {}) {
+    const {
+      model = "deepseek-v4.1-flash",
+      systemPrompt = "你是纯文本语音润色与提示词编译器，严格按用户要求直接输出最终文本，绝不解释、不寒暄、不调用工具。",
+      effort = "minimal",
+      timeoutMs = 45000
+    } = options;
+
+    const resolved = this.resolveCodeBuddyCLI();
+    const cliArgs = [
+      ...resolved.prefixArgs,
+      "-p",
+      "--model", model,
+      "--tools", "",
+      "--strict-mcp-config",
+      "--no-session-persistence",
+      "--max-turns", "1",
+      "--effort", effort,
+      "--system-prompt", systemPrompt,
+      "--output-format", "text"
+    ];
+
+    const startTime = Date.now();
+    return new Promise((resolve, reject) => {
+      let stdout = "";
+      let stderr = "";
+      let settled = false;
+
+      const child = spawn(resolved.command, cliArgs, {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        shell: Boolean(resolved.shell),
+        env: {
+          ...process.env,
+          NO_COLOR: "1",
+          FORCE_COLOR: "0"
+        }
+      });
+
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try { child.kill(); } catch (_) {}
+          reject(new Error(`CodeBuddy CLI 调用超时 (${Math.round(timeoutMs / 1000)}s)`));
+        }
+      }, timeoutMs);
+
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk.toString("utf8");
+      });
+
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk.toString("utf8");
+      });
+
+      child.on("error", (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error(`无法启动 CodeBuddy CLI，请确认已安装 @tencent-ai/codebuddy-code (${err.message})`));
+        }
+      });
+
+      child.on("close", (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const elapsedMs = Date.now() - startTime;
+        // 清理可能残留的 ANSI 控制符
+        const cleaned = stdout.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "").trim();
+        if (code === 0 && cleaned) {
+          resolve({ text: cleaned, elapsedMs, model });
+        } else {
+          const errDetail = (stderr || cleaned || `退出码 ${code}`).trim().slice(0, 300);
+          reject(new Error(`CodeBuddy CLI 返回错误: ${errDetail}`));
+        }
+      });
+
+      try {
+        child.stdin.write(prompt, "utf8");
+        child.stdin.end();
+      } catch (writeErr) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error(`写入 CodeBuddy CLI 输入失败: ${writeErr.message}`));
+        }
       }
     });
   }
@@ -1148,12 +1273,54 @@ ${corpus}`;
   // AI文本处理方法
   async processTextWithAI(text, mode = 'optimize') {
     try {
-      // 从数据库设置中获取API密钥
+      const provider = (await this.databaseManager.getSetting('ai_provider')) || 'codebuddy_cli';
+
+      // 优先从 E:\安装\QuQu\prompts\ 目录读取对应模式模板与专属术语词典
+      const libraryPrompt = await this.buildPromptFromLibrary(text, mode);
+
+      if (provider === 'codebuddy_cli') {
+        const cbModel = (await this.databaseManager.getSetting('codebuddy_model')) || 'deepseek-v4.1-flash';
+        const finalPromptContent = libraryPrompt
+          ? libraryPrompt.prompt
+          : `请清理以下语音转录文本中的口语废词和错别字，直接输出优化后的最终文本，不要包含任何解释：\n\n${text}`;
+        const activeTemplateName = libraryPrompt ? libraryPrompt.templateFilename : mode;
+
+        this.logger.info('AI文本处理请求 (CodeBuddy CLI):', {
+          provider,
+          model: cbModel,
+          mode,
+          template: activeTemplateName,
+          inputText: text.substring(0, 100) + (text.length > 100 ? '...' : '')
+        });
+
+        const cliRes = await this.invokeCodeBuddyCLI(finalPromptContent, {
+          model: cbModel,
+          effort: 'minimal',
+          timeoutMs: 45000
+        });
+
+        this.logger.info('AI文本处理结果 (CodeBuddy CLI):', {
+          model: cbModel,
+          elapsedMs: cliRes.elapsedMs,
+          originalText: text.substring(0, 100) + (text.length > 100 ? '...' : ''),
+          optimizedText: cliRes.text.substring(0, 100) + (cliRes.text.length > 100 ? '...' : '')
+        });
+
+        return {
+          success: true,
+          text: cliRes.text,
+          model: cbModel,
+          provider: 'codebuddy_cli',
+          elapsedMs: cliRes.elapsedMs
+        };
+      }
+
+      // OpenAI 兼容 HTTP API 模式（备用）
       const apiKey = await this.databaseManager.getSetting('ai_api_key');
       if (!apiKey) {
         return {
           success: false,
-          error: '请先在设置页面配置AI API密钥'
+          error: '请先在设置页面配置AI API密钥，或切换为 CodeBuddy CLI 模式'
         };
       }
 
@@ -1244,8 +1411,7 @@ ${text}
       const baseUrl = await this.databaseManager.getSetting('ai_base_url') || 'https://api.openai.com/v1';
       const model = await this.databaseManager.getSetting('ai_model') || 'gpt-3.5-turbo';
 
-      // 优先从 E:\安装\QuQu\prompts\ 目录读取对应模式模板与专属术语词典
-      const libraryPrompt = await this.buildPromptFromLibrary(text, mode);
+      // 使用前面已读取的本地模板（若有）
       const finalPromptContent = libraryPrompt ? libraryPrompt.prompt : (prompts[mode] || prompts.optimize);
       const activeTemplateName = libraryPrompt ? libraryPrompt.templateFilename : mode;
 
@@ -1355,6 +1521,25 @@ ${text}
   async checkAIStatus(testConfig = null) {
     try {
       this.logger.info('开始测试AI配置...', testConfig ? '使用临时配置' : '使用已保存配置');
+
+      const provider = testConfig?.ai_provider || (await this.databaseManager.getSetting('ai_provider')) || 'codebuddy_cli';
+
+      if (provider === 'codebuddy_cli') {
+        const cbModel = testConfig?.codebuddy_model || (await this.databaseManager.getSetting('codebuddy_model')) || 'deepseek-v4.1-flash';
+        this.logger.info('使用 CodeBuddy CLI 测试配置:', { provider, model: cbModel });
+        const cliRes = await this.invokeCodeBuddyCLI('请只回复“测试成功”四个字。', {
+          model: cbModel,
+          effort: 'minimal',
+          timeoutMs: 30000
+        });
+        return {
+          available: true,
+          model: `${cbModel} (CodeBuddy CLI)`,
+          status: 'connected',
+          response: cliRes.text,
+          details: `通过 CodeBuddy CLI 调用成功（耗时 ${(cliRes.elapsedMs / 1000).toFixed(2)} 秒，消耗 CodeBuddy 积分）`
+        };
+      }
       
       // 如果提供了测试配置，使用测试配置；否则使用已保存的配置
       let apiKey, baseUrl, model;

@@ -8,9 +8,11 @@ import PermissionCard from "./components/ui/permission-card";
 
 const SettingsPage = () => {
   const [settings, setSettings] = useState({
+    ai_provider: "codebuddy_cli",
+    codebuddy_model: "deepseek-v4.1-flash",
     ai_api_key: "",
-    ai_base_url: "https://api.openai.com/v1",
-    ai_model: "gpt-3.5-turbo",
+    ai_base_url: "https://api.deepseek.com/v1",
+    ai_model: "deepseek-chat",
     enable_ai_optimization: true
   });
   
@@ -63,9 +65,11 @@ const SettingsPage = () => {
       if (window.electronAPI) {
         const allSettings = await window.electronAPI.getAllSettings();
         const loadedSettings = {
+          ai_provider: allSettings.ai_provider || "codebuddy_cli",
+          codebuddy_model: allSettings.codebuddy_model || "deepseek-v4.1-flash",
           ai_api_key: allSettings.ai_api_key || "",
-          ai_base_url: allSettings.ai_base_url || "https://api.openai.com/v1",
-          ai_model: allSettings.ai_model || "gpt-3.5-turbo",
+          ai_base_url: allSettings.ai_base_url || "https://api.deepseek.com/v1",
+          ai_model: allSettings.ai_model || "deepseek-chat",
           enable_ai_optimization: allSettings.enable_ai_optimization !== false // 默认为true
         };
         setSettings(prev => ({ ...prev, ...loadedSettings }));
@@ -113,6 +117,8 @@ const SettingsPage = () => {
       setSaving(true);
       if (window.electronAPI) {
         // 保存每个设置项
+        await window.electronAPI.setSetting('ai_provider', settings.ai_provider);
+        await window.electronAPI.setSetting('codebuddy_model', settings.codebuddy_model);
         await window.electronAPI.setSetting('ai_api_key', settings.ai_api_key);
         await window.electronAPI.setSetting('ai_base_url', settings.ai_base_url);
         await window.electronAPI.setSetting('ai_model', settings.ai_model);
@@ -164,12 +170,12 @@ const SettingsPage = () => {
       setTesting(true);
       setTestResult(null);
       
-      // 验证当前输入的配置
-      if (!settings.ai_api_key.trim()) {
+      // 仅在 HTTP API 模式下强制校验 API Key
+      if (settings.ai_provider !== 'codebuddy_cli' && !settings.ai_api_key.trim()) {
         setTestResult({
           available: false,
           error: '请先输入API密钥',
-          details: 'API密钥不能为空'
+          details: 'HTTP API 模式下 API 密钥不能为空'
         });
         toast.error("配置不完整", {
           description: "请先输入API密钥"
@@ -180,9 +186,11 @@ const SettingsPage = () => {
       if (window.electronAPI) {
         // 使用当前页面的配置进行测试，而不是已保存的配置
         const testConfig = {
+          ai_provider: settings.ai_provider || 'codebuddy_cli',
+          codebuddy_model: settings.codebuddy_model.trim() || 'deepseek-v4.1-flash',
           ai_api_key: settings.ai_api_key.trim(),
-          ai_base_url: settings.ai_base_url.trim() || 'https://api.openai.com/v1',
-          ai_model: settings.ai_model.trim() || 'gpt-3.5-turbo'
+          ai_base_url: settings.ai_base_url.trim() || 'https://api.deepseek.com/v1',
+          ai_model: settings.ai_model.trim() || 'deepseek-chat'
         };
         
         const result = await window.electronAPI.checkAIStatus(testConfig);
@@ -407,7 +415,81 @@ const SettingsPage = () => {
                  </button>
                </div>
 
-               {/* API Key */}
+               {/* 调用方式切换：CodeBuddy CLI vs OpenAI HTTP API */}
+               <div className="pt-2">
+                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-2">
+                   AI 调用方式
+                 </label>
+                 <div className="grid grid-cols-2 gap-2">
+                   <button
+                     type="button"
+                     onClick={() => handleInputChange('ai_provider', 'codebuddy_cli')}
+                     className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors text-left ${
+                       settings.ai_provider === 'codebuddy_cli'
+                         ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                         : 'border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
+                     }`}
+                   >
+                     <div>⚡ CodeBuddy CLI（推荐）</div>
+                     <div className="text-[11px] opacity-75 mt-0.5">走 CodeBuddy 积分 · 免 API Key</div>
+                   </button>
+                   <button
+                     type="button"
+                     onClick={() => handleInputChange('ai_provider', 'openai_api')}
+                     className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors text-left ${
+                       settings.ai_provider === 'openai_api'
+                         ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                         : 'border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
+                     }`}
+                   >
+                     <div>🌐 OpenAI 兼容 API</div>
+                     <div className="text-[11px] opacity-75 mt-0.5">DeepSeek / 阿里云 / 智谱直连</div>
+                   </button>
+                 </div>
+               </div>
+
+               {settings.ai_provider === 'codebuddy_cli' ? (
+                 <div className="space-y-3 p-3.5 rounded-lg bg-blue-50/50 dark:bg-blue-900/10 border border-blue-200/70 dark:border-blue-800/50">
+                   <div>
+                     <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                       CodeBuddy CLI 模型
+                     </label>
+                     <select
+                       value={
+                         ["deepseek-v4.1-flash", "hy4flash-free", "glm-5.3-flash", "minimax-m3.1-flash", "deepseek-v4-pro", "kimi-k3.1-pro-highspeed"].includes(settings.codebuddy_model)
+                           ? settings.codebuddy_model
+                           : "__custom__"
+                       }
+                       onChange={(e) => {
+                         if (e.target.value !== "__custom__") {
+                           handleInputChange('codebuddy_model', e.target.value);
+                         }
+                       }}
+                       className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                     >
+                       <option value="deepseek-v4.1-flash">deepseek-v4.1-flash（推荐 · 极速低消耗）</option>
+                       <option value="hy4flash-free">hy4flash-free（混元 Flash · 零积分免费）</option>
+                       <option value="glm-5.3-flash">glm-5.3-flash（智谱极速）</option>
+                       <option value="minimax-m3.1-flash">minimax-m3.1-flash</option>
+                       <option value="kimi-k3.1-pro-highspeed">kimi-k3.1-pro-highspeed</option>
+                       <option value="deepseek-v4-pro">deepseek-v4-pro（高质量）</option>
+                       <option value="__custom__">自定义模型 ID（在下方输入）</option>
+                     </select>
+                     <input
+                       type="text"
+                       value={settings.codebuddy_model}
+                       onChange={(e) => handleInputChange('codebuddy_model', e.target.value)}
+                       placeholder="模型 ID，如 deepseek-v4.1-flash 或 hy4flash-free"
+                       className="mt-2 w-full px-3 py-1.5 text-xs font-mono border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                     />
+                     <p className="mt-1.5 text-xs text-gray-600 dark:text-gray-400">
+                       已自动启用极简低耗参数（禁工具、禁 MCP、禁会话落盘、精简系统提示词），直接使用本机已登录的 <code>codebuddy</code> CLI 与 CodeBuddy 积分。
+                     </p>
+                   </div>
+                 </div>
+               ) : (
+                 <>
+                {/* API Key */}
                 <div>
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                     API Key *
@@ -533,6 +615,8 @@ const SettingsPage = () => {
                     选择用于文本优化的AI模型。推荐使用阿里云Qwen3模型获得更好的中文处理效果。
                   </p>
                 </div>
+                 </>
+               )}
               </div>
 
               {/* 测试结果显示 */}
@@ -621,7 +705,7 @@ const SettingsPage = () => {
                 
                 <button
                   onClick={saveSettings}
-                  disabled={saving || !settings.ai_api_key}
+                  disabled={saving || (settings.ai_provider !== 'codebuddy_cli' && !settings.ai_api_key)}
                   className="flex items-center space-x-2 px-4 py-1.5 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saving ? (

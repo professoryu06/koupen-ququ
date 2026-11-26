@@ -146,6 +146,12 @@ try {
   if (fs.existsSync(envFile)) {
     require("dotenv").config({ path: envFile });
   }
+  if (!databaseManager.getSetting("ai_provider")) {
+    databaseManager.setSetting("ai_provider", (process.env.AI_PROVIDER || "codebuddy_cli").trim());
+  }
+  if (!databaseManager.getSetting("codebuddy_model")) {
+    databaseManager.setSetting("codebuddy_model", (process.env.CODEBUDDY_MODEL || "deepseek-v4.1-flash").trim());
+  }
   const existingKey = databaseManager.getSetting("ai_api_key");
   const envKey = (process.env.AI_API_KEY || "").trim();
   if (!existingKey && envKey && !envKey.includes("在这里填入") && !envKey.includes("your-api-key")) {

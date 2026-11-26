@@ -38,10 +38,10 @@ git clone https://github.com/professoryu06/koupen-ququ.git E:\安装\口喷区�
 cd E:\安装\口喷区区
 ```
 
-### 第 2 步：配置 API Key（2 选 1，默认已预配 DeepSeek）
+### 第 2 步：选择 AI 润色引擎（默认已直连 CodeBuddy CLI，免配 API Key！）
 
-* **方式 A（推荐，全自动预填）**：复制本目录的 [`.env.example`](./.env.example) 改名为 `.env`，把 `AI_API_KEY=` 后面的占位符换成你的 DeepSeek Key（Base URL `https://api.deepseek.com/v1` 和模型 `deepseek-chat` 已预配好）。
-* **方式 B（界面填写）**：装完打开软件后，在右上角 **「设置」** 页面填入 API Key 并保存即可。
+* **默认方式（推荐 · 走 CodeBuddy 积分）**：本机只要装好并登录官方 `codebuddy` CLI（`@tencent-ai/codebuddy-code`），**无需填任何 API Key**，默认自动使用极速低耗的 `deepseek-v4.1-flash`（设置页也可一键切换零积分免费的 `hy4flash-free`）。
+* **备用方式（OpenAI 兼容 HTTP API）**：在设置页切换为「OpenAI 兼容 API」，或在本地 `.env` 中设置 `AI_PROVIDER=openai_api` 并填入 `AI_API_KEY`。
 
 > 🔒 安全说明：`.env` 已被 `.gitignore` 忽略，永远不会被提交到 GitHub，防止密钥泄露。
 
