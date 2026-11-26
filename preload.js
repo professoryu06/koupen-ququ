@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   savePromptTemplate: (filename, content) => ipcRenderer.invoke("save-prompt-template", filename, content),
   saveGlossary: (content) => ipcRenderer.invoke("save-glossary", content),
   openPromptsFolder: () => ipcRenderer.invoke("open-prompts-folder"),
+  getPromptLibrary: () => ipcRenderer.invoke("get-prompt-library"),
+  openLibraryFolder: () => ipcRenderer.invoke("open-library-folder"),
   getHistoryStats: () => ipcRenderer.invoke("get-history-stats"),
   analyzeSpeakingHabits: () => ipcRenderer.invoke("analyze-speaking-habits"),
 

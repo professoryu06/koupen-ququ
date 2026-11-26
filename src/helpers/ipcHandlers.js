@@ -3,6 +3,11 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const {
+  loadLibraryEntries,
+  buildLibraryMatchPrompt,
+  stitchLibraryResult
+} = require("./promptLibraryMatcher");
 
 class IPCHandlers {
   constructor(managers) {
@@ -1004,6 +1009,43 @@ class IPCHandlers {
       }
     });
 
+    // 获取口喷工程库（外来分享 Prompt 条目）列表
+    ipcMain.handle("get-prompt-library", async () => {
+      try {
+        const { libraryDir, entries } = loadLibraryEntries(this.promptsDir);
+        const enabled = (await this.databaseManager.getSetting("enable_library_matching")) !== false;
+        return {
+          success: true,
+          libraryDir,
+          enabled,
+          entries: entries.map(({ id, title, category, source_label, filename, summary, requires_confirm_if_missing }) => ({
+            id,
+            title,
+            category,
+            source_label,
+            filename,
+            summary,
+            requires_confirm_if_missing
+          }))
+        };
+      } catch (error) {
+        return { success: false, error: error.message, entries: [] };
+      }
+    });
+
+    ipcMain.handle("open-library-folder", async () => {
+      try {
+        const libraryDir = path.join(this.promptsDir, "library");
+        if (!fs.existsSync(libraryDir)) {
+          fs.mkdirSync(libraryDir, { recursive: true });
+        }
+        await shell.openPath(libraryDir);
+        return { success: true, path: libraryDir };
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    });
+
     // 获取历史语料库统计
     ipcMain.handle("get-history-stats", async () => {
       try {
@@ -1270,10 +1312,111 @@ ${corpus}`;
     return null;
   }
 
+  // 读取专属术语词典文本
+  loadGlossaryText() {
+    try {
+      const glossaryPath = path.join(this.promptsDir, "glossary.txt");
+      if (fs.existsSync(glossaryPath)) {
+        const rawGlossary = fs.readFileSync(glossaryPath, "utf-8")
+          .split(/\r?\n/)
+          .map(line => line.trim())
+          .filter(Boolean);
+        if (rawGlossary.length > 0) {
+          return rawGlossary.join("、");
+        }
+      }
+    } catch (_) {}
+    return "（无）";
+  }
+
   // AI文本处理方法
   async processTextWithAI(text, mode = 'optimize') {
     try {
       const provider = (await this.databaseManager.getSetting('ai_provider')) || 'codebuddy_cli';
+      const enableLibraryMatching = (await this.databaseManager.getSetting('enable_library_matching')) !== false;
+
+      // 当处于左 Ctrl「AI 编程模式」且启用了工程库自动匹配时，优先执行：自动匹配 + 可用性判断 + 代码级原文锁死 + 意图植入
+      if (mode === 'coding' && enableLibraryMatching) {
+        const { entries } = loadLibraryEntries(this.promptsDir);
+        if (entries.length > 0) {
+          const glossaryText = this.loadGlossaryText();
+          const matchPrompt = buildLibraryMatchPrompt(text, glossaryText, entries);
+          let rawLlmOutput = "";
+          let usedModel = "";
+          let elapsedMs = 0;
+
+          if (provider === 'codebuddy_cli') {
+            usedModel = (await this.databaseManager.getSetting('codebuddy_model')) || 'deepseek-v4.1-flash';
+            this.logger.info('AI工程库匹配请求 (CodeBuddy CLI):', {
+              provider,
+              model: usedModel,
+              libraryCount: entries.length,
+              inputText: text.substring(0, 100) + (text.length > 100 ? '...' : '')
+            });
+            const cliRes = await this.invokeCodeBuddyCLI(matchPrompt, {
+              model: usedModel,
+              systemPrompt: "你是口喷工程库匹配与意图编译器，只输出严格合法的 JSON 对象，绝不解释、不寒暄、不调用工具。",
+              effort: 'minimal',
+              timeoutMs: 45000
+            });
+            rawLlmOutput = cliRes.text;
+            elapsedMs = cliRes.elapsedMs;
+          } else {
+            const apiKey = await this.databaseManager.getSetting('ai_api_key');
+            if (!apiKey) {
+              return {
+                success: false,
+                error: '请先在设置页面配置AI API密钥，或切换为 CodeBuddy CLI 模式'
+              };
+            }
+            const baseUrl = await this.databaseManager.getSetting('ai_base_url') || 'https://api.deepseek.com/v1';
+            usedModel = await this.databaseManager.getSetting('ai_model') || 'deepseek-chat';
+            const t0 = Date.now();
+            const response = await fetch(`${baseUrl}/chat/completions`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                model: usedModel,
+                messages: [{ role: 'user', content: matchPrompt }],
+                temperature: 0.1,
+                max_tokens: 2000,
+                stream: false
+              })
+            });
+            if (!response.ok) {
+              const errText = await response.text();
+              throw new Error(`AI 请求失败 (${response.status}): ${errText.slice(0, 200)}`);
+            }
+            const data = await response.json();
+            rawLlmOutput = data.choices?.[0]?.message?.content?.trim() || "";
+            elapsedMs = Date.now() - t0;
+          }
+
+          const stitched = stitchLibraryResult(rawLlmOutput, entries);
+          this.logger.info('AI工程库匹配完成:', {
+            provider,
+            model: usedModel,
+            elapsedMs,
+            usedLibrary: stitched.usedLibrary,
+            usableIds: stitched.usableIds,
+            confirmIds: stitched.confirmIds
+          });
+
+          return {
+            success: true,
+            text: stitched.text,
+            model: usedModel,
+            provider,
+            elapsedMs,
+            usedLibrary: stitched.usedLibrary,
+            usableIds: stitched.usableIds,
+            confirmIds: stitched.confirmIds
+          };
+        }
+      }
 
       // 优先从 E:\安装\QuQu\prompts\ 目录读取对应模式模板与专属术语词典
       const libraryPrompt = await this.buildPromptFromLibrary(text, mode);

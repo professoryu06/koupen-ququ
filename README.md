@@ -70,6 +70,7 @@ cd E:\安装\口喷区区
 
 ## 📚 内置 Prompt 模板库与知识库入口（`prompts/`）
 
+* **[口喷工程库 · 外来分享 Prompt 独立条目库（12 条，自动匹配 + 原文锁死）](./prompts/library/README.md)**
 * [高星 Prompt 仓库与模板清单](./prompts/高星Prompt仓库与模板清单.md)（汇总 `prompt-optimizer`、`spec-kit`、`superpowers`、`awesome-cursorrules`、`BMAD-METHOD`、`claude-task-master`、`awesome-claude-code`）
 * [00-日常对话.md](./prompts/00-日常对话.md)（`Alt` 专用）
 * [01-AI编程通用结构化.md](./prompts/01-AI编程通用结构化.md)（左 `Ctrl` 默认）

@@ -39,6 +39,11 @@ const SettingsPage = () => {
   const [analyzingHabits, setAnalyzingHabits] = useState(false);
   const [habitReport, setHabitReport] = useState("");
 
+  // 口喷工程库（外来分享 Prompt 匹配库）状态
+  const [libraryEnabled, setLibraryEnabled] = useState(true);
+  const [libraryEntries, setLibraryEntries] = useState([]);
+  const [libraryDir, setLibraryDir] = useState("");
+
   // 权限管理
   const showAlert = (alert) => {
     toast(alert.title, {
@@ -100,6 +105,16 @@ const SettingsPage = () => {
           const stats = await window.electronAPI.getHistoryStats();
           if (stats && stats.success) {
             setHistoryStats(stats);
+          }
+        }
+
+        // 加载口喷工程库（外来分享 Prompt 匹配条目）
+        if (window.electronAPI.getPromptLibrary) {
+          const libData = await window.electronAPI.getPromptLibrary();
+          if (libData && libData.success) {
+            setLibraryEnabled(libData.enabled !== false);
+            setLibraryEntries(libData.entries || []);
+            setLibraryDir(libData.libraryDir || "");
           }
         }
       }
@@ -290,6 +305,27 @@ const SettingsPage = () => {
   const handleOpenPromptsFolder = async () => {
     if (window.electronAPI?.openPromptsFolder) {
       await window.electronAPI.openPromptsFolder();
+    }
+  };
+
+  // 开关口喷工程库自动匹配
+  const handleToggleLibraryMatching = async () => {
+    const next = !libraryEnabled;
+    setLibraryEnabled(next);
+    try {
+      if (window.electronAPI) {
+        await window.electronAPI.setSetting('enable_library_matching', next);
+        toast.success(next ? "已开启口喷工程库自动匹配" : "已关闭口喷工程库自动匹配");
+      }
+    } catch (_) {
+      toast.error("保存开关失败");
+    }
+  };
+
+  // 打开口喷工程库目录
+  const handleOpenLibraryFolder = async () => {
+    if (window.electronAPI?.openLibraryFolder) {
+      await window.electronAPI.openLibraryFolder();
     }
   };
 
@@ -833,6 +869,59 @@ const SettingsPage = () => {
                     <span>{savingGlossary ? "保存中..." : "保存词典"}</span>
                   </button>
                 </div>
+              </div>
+
+              {/* 口喷工程库：外来分享 Prompt 自动匹配（严格保留原文 + 意图植入） */}
+              <div className="mt-5 pt-4 border-t border-gray-200 dark:border-gray-700">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                      口喷工程库 · 自动匹配与原文锁死（{libraryEntries.length} 条外来分享素材）
+                    </h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                      左 Ctrl 口喷时自动判断命中条目：可用则<strong>逐字保留原文 + 植入本次意图</strong>，模糊/缺参数则列为待确认绝不编造。
+                    </p>
+                  </div>
+                  <div className="flex items-center space-x-2 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleOpenLibraryFolder}
+                      className="flex items-center space-x-1 px-2.5 py-1 text-xs bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 rounded-md"
+                    >
+                      <FolderOpen className="w-3 h-3" />
+                      <span>工程库目录</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={libraryEnabled}
+                      onClick={handleToggleLibraryMatching}
+                      className={`${
+                        libraryEnabled ? 'bg-purple-600' : 'bg-gray-300 dark:bg-gray-600'
+                      } relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`${
+                          libraryEnabled ? 'translate-x-4' : 'translate-x-0'
+                        } inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ease-in-out`}
+                      />
+                    </button>
+                  </div>
+                </div>
+                {libraryEntries.length > 0 && (
+                  <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/50 divide-y divide-gray-200/70 dark:divide-gray-700/70">
+                    {libraryEntries.map((item) => (
+                      <div key={item.id} className="px-3 py-1.5 flex items-center justify-between text-xs">
+                        <div className="truncate pr-2">
+                          <span className="font-mono font-semibold text-purple-700 dark:text-purple-400 mr-1.5">[{item.id}]</span>
+                          <span className="text-gray-800 dark:text-gray-200">{item.title}</span>
+                        </div>
+                        <span className="text-[11px] text-gray-500 dark:text-gray-400 flex-shrink-0">{item.source_label}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* 历史语料沉淀与 Prompt 二轮优化 */}

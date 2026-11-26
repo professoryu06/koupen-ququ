@@ -167,6 +167,9 @@ try {
   if (databaseManager.getSetting("enable_ai_optimization") === null) {
     databaseManager.setSetting("enable_ai_optimization", process.env.ENABLE_AI_OPTIMIZATION !== "false");
   }
+  if (databaseManager.getSetting("enable_library_matching") === null) {
+    databaseManager.setSetting("enable_library_matching", true);
+  }
   if (!databaseManager.getSetting("active_coding_template")) {
     databaseManager.setSetting("active_coding_template", (process.env.ACTIVE_CODING_TEMPLATE || "01-AI编程通用结构化.md").trim());
   }

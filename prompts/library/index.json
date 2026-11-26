@@ -1,0 +1,150 @@
+{
+  "version": "1.0",
+  "description": "口喷工程库 - 外来分享 Prompt 独立条目索引（严禁改写原文，语音输入时自动匹配与意图注入）",
+  "entries": [
+    {
+      "id": "UX-01",
+      "title": "用户体验至高无上全项目审查",
+      "category": "UX与交互审查",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "UX-01-用户体验至高无上全项目审查.md",
+      "strict_verbatim": true,
+      "summary": "以“复杂留给系统、体验留给用户”为原则全项目审查 UX/文案/交互，借助 Gemini 顾问与 GPT 复审后直接修复上线。",
+      "triggers": ["用户体验", "交互审查", "复杂留给系统", "UX优化", "界面自说明", "防误碰"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "UX-02",
+      "title": "苹果级动效与状态变化全项目审查",
+      "category": "动效与视觉交互",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "UX-02-苹果级动效与状态变化全项目审查.md",
+      "strict_verbatim": true,
+      "summary": "按界面所有状态变化（出现/消失/移动/缩放/加载/出错等）做苹果级细腻动效重构，借助 Gemini 顾问与 GPT 复审后上线。",
+      "triggers": ["动效", "苹果级动效", "过渡动画", "丝滑", "状态变化动画"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-01",
+      "title": "第一性原理本质原因修复",
+      "category": "根因分析与修复",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-01-第一性原理本质原因修复.md",
+      "strict_verbatim": true,
+      "summary": "从第一性原理出发，穿透表象找到最本质原因并直接修复。",
+      "triggers": ["第一性原理", "本质原因", "根因修复", "刨根问底"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-02",
+      "title": "澄清对齐喜好并出三版方案",
+      "category": "需求对齐与方案设计",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-02-澄清对齐喜好并出三版方案.md",
+      "strict_verbatim": true,
+      "summary": "先反问不清晰的问题对齐个人偏好，再输出 3 版对比方案。",
+      "triggers": ["先问问题", "对齐喜好", "三版方案", "3版方案", "多方案选择"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-03",
+      "title": "质疑问题定义与挖掘底层需求",
+      "category": "需求剖析与批判思考",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-03-质疑问题定义与挖掘底层需求.md",
+      "strict_verbatim": true,
+      "summary": "不默认当前问题定义正确，先分析底层需求，识别是否把症状当原因、把手段当目标。",
+      "triggers": ["底层需求", "问题定义", "症状当原因", "手段当目标", "帮我挑战一下想法"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-04",
+      "title": "二阶与三阶影响推演",
+      "category": "架构风险与影响评估",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-04-二阶与三阶影响推演.md",
+      "strict_verbatim": true,
+      "summary": "不只看直接效果，推演改动的二阶、三阶连锁影响（模块耦合、用户行为、复杂度、维护成本）。",
+      "triggers": ["二阶影响", "三阶影响", "长期维护成本", "副作用", "连锁反应"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-05",
+      "title": "跨领域方案类比思考",
+      "category": "跨领域创新解法",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-05-跨领域方案类比思考.md",
+      "strict_verbatim": true,
+      "summary": "跳出当前领域，借鉴其他行业的成熟类似方案来寻找最优解。",
+      "triggers": ["跨领域", "其他领域", "行业借鉴", "类比思考"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-06",
+      "title": "最强反对者红队反证评估",
+      "category": "方案反证与红队审查",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-06-最强反对者红队反证评估.md",
+      "strict_verbatim": true,
+      "summary": "假设当前最合理方案是错的，站最强反对者视角找反例和边界漏洞，再重新评估。",
+      "triggers": ["最强反对者", "红队", "找反例", "推翻方案", "边界漏洞"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-07",
+      "title": "Git历史与历史包袱清理考古",
+      "category": "架构演变与重构",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-07-Git历史与历史包袱清理考古.md",
+      "strict_verbatim": true,
+      "summary": "深入分析 Git 历史、关键 PR 与架构演变，区分有意设计与历史遗留，识别可安全移除的包袱。",
+      "triggers": ["Git历史", "历史包袱", "历史遗留", "架构演变", "考古清理"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-08",
+      "title": "新人工程师接手认知成本审计",
+      "category": "可维护性与代码简化",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-08-新人工程师接手认知成本审计.md",
+      "strict_verbatim": true,
+      "summary": "从零上下文强工程师接手视角评估项目认知成本，找出命名混乱/过度抽象/职责不清代码并给简化方案。",
+      "triggers": ["新人接手", "认知成本", "命名混乱", "过度抽象", "简化代码"],
+      "requires_confirm_if_missing": []
+    },
+    {
+      "id": "ENG-09",
+      "title": "近期PR性能与卡顿专项分析",
+      "category": "性能审查与优化",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-09-近期PR性能与卡顿专项分析.md",
+      "strict_verbatim": true,
+      "summary": "全面分析最近 XX 天内所有 PR，找出最慢、导致卡顿和可优化的改动。",
+      "triggers": ["最近PR", "最慢的PR", "PR性能", "卡顿排查"],
+      "requires_confirm_if_missing": ["具体天数（原文包含“最近XX天”）"]
+    },
+    {
+      "id": "ENG-10",
+      "title": "近期Bug返工与共性根因复盘沉淀",
+      "category": "质量复盘与规则沉淀",
+      "source": "external_shared",
+      "source_label": "他人分享（外来素材）",
+      "filename": "ENG-10-近期Bug返工与共性根因复盘沉淀.md",
+      "strict_verbatim": true,
+      "summary": "复盘最近 XX 时间的 Bug、返工、回滚与重复修改，提炼共性根因并沉淀为项目规则、自动化或 Skill。",
+      "triggers": ["复盘Bug", "返工复盘", "回滚复盘", "共性根因", "沉淀规则", "沉淀Skill"],
+      "requires_confirm_if_missing": ["具体时间范围（原文包含“最近XX时间”）"]
+    }
+  ]
+}
