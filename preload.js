@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // AI文本处理
   processText: (text, mode) => ipcRenderer.invoke("process-text", text, mode),
   checkAIStatus: (testConfig) => ipcRenderer.invoke("check-ai-status", testConfig),
+  testCloudAsr: (testConfig) => ipcRenderer.invoke("test-cloud-asr", testConfig),
 
   // 提示词模板库与专属术语词典
   getPromptTemplates: () => ipcRenderer.invoke("get-prompt-templates"),

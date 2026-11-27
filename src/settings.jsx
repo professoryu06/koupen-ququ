@@ -8,12 +8,18 @@ import PermissionCard from "./components/ui/permission-card";
 
 const SettingsPage = () => {
   const [settings, setSettings] = useState({
+    asr_provider: "qwen_cloud",
+    qwen_asr_api_key: "",
+    qwen_asr_base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+    qwen_asr_model: "qwen3-asr-flash",
+    qwen_asr_language: "auto",
     ai_provider: "codebuddy_cli",
     codebuddy_model: "deepseek-v4.1-flash",
     ai_api_key: "",
     ai_base_url: "https://api.deepseek.com/v1",
     ai_model: "deepseek-chat",
-    enable_ai_optimization: true
+    enable_ai_optimization: true,
+    enable_cli_verification: true
   });
   
   const [customModel, setCustomModel] = useState(false);
@@ -21,8 +27,11 @@ const SettingsPage = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [showQwenKey, setShowQwenKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [testingAsr, setTestingAsr] = useState(false);
+  const [asrTestResult, setAsrTestResult] = useState(null);
 
   // 提示词模板库与专属术语词典状态
   const [promptsDir, setPromptsDir] = useState("");
@@ -70,12 +79,18 @@ const SettingsPage = () => {
       if (window.electronAPI) {
         const allSettings = await window.electronAPI.getAllSettings();
         const loadedSettings = {
+          asr_provider: allSettings.asr_provider || (allSettings.qwen_asr_api_key ? "qwen_cloud" : "local_funasr"),
+          qwen_asr_api_key: allSettings.qwen_asr_api_key || "",
+          qwen_asr_base_url: allSettings.qwen_asr_base_url || "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+          qwen_asr_model: allSettings.qwen_asr_model || "qwen3-asr-flash",
+          qwen_asr_language: allSettings.qwen_asr_language || "auto",
           ai_provider: allSettings.ai_provider || "codebuddy_cli",
           codebuddy_model: allSettings.codebuddy_model || "deepseek-v4.1-flash",
           ai_api_key: allSettings.ai_api_key || "",
           ai_base_url: allSettings.ai_base_url || "https://api.deepseek.com/v1",
           ai_model: allSettings.ai_model || "deepseek-chat",
-          enable_ai_optimization: allSettings.enable_ai_optimization !== false // 默认为true
+          enable_ai_optimization: allSettings.enable_ai_optimization !== false, // 默认为true
+          enable_cli_verification: allSettings.enable_cli_verification !== false // 默认开启CLI核对校验
         };
         setSettings(prev => ({ ...prev, ...loadedSettings }));
         
@@ -132,12 +147,18 @@ const SettingsPage = () => {
       setSaving(true);
       if (window.electronAPI) {
         // 保存每个设置项
+        await window.electronAPI.setSetting('asr_provider', settings.asr_provider);
+        await window.electronAPI.setSetting('qwen_asr_api_key', settings.qwen_asr_api_key);
+        await window.electronAPI.setSetting('qwen_asr_base_url', settings.qwen_asr_base_url);
+        await window.electronAPI.setSetting('qwen_asr_model', settings.qwen_asr_model);
+        await window.electronAPI.setSetting('qwen_asr_language', settings.qwen_asr_language);
         await window.electronAPI.setSetting('ai_provider', settings.ai_provider);
         await window.electronAPI.setSetting('codebuddy_model', settings.codebuddy_model);
         await window.electronAPI.setSetting('ai_api_key', settings.ai_api_key);
         await window.electronAPI.setSetting('ai_base_url', settings.ai_base_url);
         await window.electronAPI.setSetting('ai_model', settings.ai_model);
         await window.electronAPI.setSetting('enable_ai_optimization', settings.enable_ai_optimization);
+        await window.electronAPI.setSetting('enable_cli_verification', settings.enable_cli_verification);
         
         toast.success("设置保存成功");
       }
@@ -177,6 +198,31 @@ const SettingsPage = () => {
     }));
     setCustomModel(false);
     toast.info("已重置为OpenAI配置");
+  };
+
+  // 测试阿里云千问云端 ASR 连通性
+  const testCloudAsrConfiguration = async () => {
+    if (!window.electronAPI?.testCloudAsr) return;
+    try {
+      setTestingAsr(true);
+      setAsrTestResult(null);
+      const res = await window.electronAPI.testCloudAsr({
+        qwen_asr_api_key: settings.qwen_asr_api_key,
+        qwen_asr_base_url: settings.qwen_asr_base_url,
+        qwen_asr_model: settings.qwen_asr_model
+      });
+      setAsrTestResult(res);
+      if (res && res.available) {
+        toast.success("千问云端 ASR 测试成功！");
+      } else {
+        toast.error("千问云端 ASR 测试失败", { description: res?.error || "请检查 Key" });
+      }
+    } catch (err) {
+      setAsrTestResult({ available: false, error: err.message });
+      toast.error("测试失败: " + err.message);
+    } finally {
+      setTestingAsr(false);
+    }
   };
 
   // 测试AI配置
@@ -415,6 +461,125 @@ const SettingsPage = () => {
             </div>
           </div>
 
+          {/* 语音识别 (ASR) 引擎配置 */}
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 mb-6">
+            <div className="p-6">
+              <div className="mb-4">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 chinese-title">
+                  语音识别（ASR）引擎
+                </h2>
+                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+                  推荐阿里云千问云端 ASR（qwen3-asr-flash）：免本地模型下载，原生支持<strong>粤语 + 普通话 + 英文混说</strong>并自动注入术语词典热词。
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                <button
+                  type="button"
+                  onClick={() => handleInputChange('asr_provider', 'qwen_cloud')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors text-left ${
+                    settings.asr_provider === 'qwen_cloud'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                      : 'border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300'
+                  }`}
+                >
+                  <div>☁️ 千问云端 ASR（推荐）</div>
+                  <div className="text-[11px] opacity-75 mt-0.5">粤/普/英混说 · 秒开省内存</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleInputChange('asr_provider', 'local_funasr')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors text-left ${
+                    settings.asr_provider === 'local_funasr'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                      : 'border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300'
+                  }`}
+                >
+                  <div>💻 本地 FunASR 离线模型</div>
+                  <div className="text-[11px] opacity-75 mt-0.5">纯普通话离线兜底</div>
+                </button>
+              </div>
+
+              {settings.asr_provider === 'qwen_cloud' && (
+                <div className="space-y-3 p-3.5 rounded-lg bg-emerald-50/40 dark:bg-emerald-900/10 border border-emerald-200/70 dark:border-emerald-800/50">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      阿里云千问（DashScope）API Key
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showQwenKey ? "text" : "password"}
+                        value={settings.qwen_asr_api_key}
+                        onChange={(e) => handleInputChange('qwen_asr_api_key', e.target.value)}
+                        placeholder="sk-..."
+                        className="w-full px-3 py-2 pr-10 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowQwenKey(!showQwenKey)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                      >
+                        {showQwenKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        识别语言模式
+                      </label>
+                      <select
+                        value={settings.qwen_asr_language}
+                        onChange={(e) => handleInputChange('qwen_asr_language', e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                      >
+                        <option value="auto">自动识别（粤语 + 普通话 + 英文混说）</option>
+                        <option value="zh">锁定中文（普通话）</option>
+                        <option value="yue">锁定粤语（广东话）</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        千问 ASR 模型
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.qwen_asr_model}
+                        onChange={(e) => handleInputChange('qwen_asr_model', e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs font-mono border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      type="button"
+                      onClick={testCloudAsrConfiguration}
+                      disabled={testingAsr}
+                      className="flex items-center space-x-1.5 px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg disabled:opacity-50"
+                    >
+                      {testingAsr ? <Loader2 className="w-3 h-3 animate-spin" /> : <TestTube className="w-3 h-3" />}
+                      <span>{testingAsr ? "测试中..." : "测试云端 ASR"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={saveSettings}
+                      disabled={saving}
+                      className="flex items-center space-x-1.5 px-3 py-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-lg disabled:opacity-50"
+                    >
+                      <Save className="w-3 h-3" />
+                      <span>保存配置</span>
+                    </button>
+                  </div>
+                  {asrTestResult && (
+                    <p className={`text-xs ${asrTestResult.available ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600 dark:text-red-400'}`}>
+                      {asrTestResult.available ? `✅ ${asrTestResult.details}` : `❌ ${asrTestResult.error} ${asrTestResult.details || ''}`}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* AI配置部分 */}
           <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700">
             <div className="p-6">
@@ -447,6 +612,34 @@ const SettingsPage = () => {
                      className={`${
                        settings.enable_ai_optimization ? 'translate-x-4' : 'translate-x-0'
                      } inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out`}
+                   />
+                 </button>
+               </div>
+
+               {/* CLI 核对校验开关 */}
+               <div className="flex items-center justify-between pt-1">
+                 <div>
+                   <label className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                     启用 CLI 核对校验（出稿前把关）
+                   </label>
+                   <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                     左 Ctrl 模板/工程库生成后，交由 CodeBuddy CLI 核对是否遗漏约束、是否编造细节、工程库原文是否一字未改，无误再上屏。
+                   </p>
+                 </div>
+                 <button
+                   type="button"
+                   role="switch"
+                   aria-checked={settings.enable_cli_verification}
+                   onClick={() => handleInputChange('enable_cli_verification', !settings.enable_cli_verification)}
+                   className={`${
+                     settings.enable_cli_verification ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'
+                   } relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out`}
+                 >
+                   <span
+                     aria-hidden="true"
+                     className={`${
+                       settings.enable_cli_verification ? 'translate-x-4' : 'translate-x-0'
+                     } inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ease-in-out`}
                    />
                  </button>
                </div>

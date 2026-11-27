@@ -170,6 +170,27 @@ try {
   if (databaseManager.getSetting("enable_library_matching") === null) {
     databaseManager.setSetting("enable_library_matching", true);
   }
+  if (databaseManager.getSetting("enable_cli_verification") === null) {
+    databaseManager.setSetting("enable_cli_verification", process.env.ENABLE_CLI_VERIFICATION !== "false");
+  }
+  const envQwenKey = (process.env.QWEN_ASR_API_KEY || process.env.DASHSCOPE_API_KEY || "").trim();
+  if (!databaseManager.getSetting("qwen_asr_api_key") && envQwenKey && !envQwenKey.includes("在这里填入")) {
+    databaseManager.setSetting("qwen_asr_api_key", envQwenKey);
+    logger.info("已从本地 .env 自动导入阿里云千问 ASR Key");
+  }
+  if (!databaseManager.getSetting("asr_provider")) {
+    const defaultAsrProvider = (process.env.ASR_PROVIDER || (databaseManager.getSetting("qwen_asr_api_key") ? "qwen_cloud" : "local_funasr")).trim();
+    databaseManager.setSetting("asr_provider", defaultAsrProvider);
+  }
+  if (!databaseManager.getSetting("qwen_asr_base_url")) {
+    databaseManager.setSetting("qwen_asr_base_url", (process.env.QWEN_ASR_BASE_URL || "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions").trim());
+  }
+  if (!databaseManager.getSetting("qwen_asr_model")) {
+    databaseManager.setSetting("qwen_asr_model", (process.env.QWEN_ASR_MODEL || "qwen3-asr-flash").trim());
+  }
+  if (!databaseManager.getSetting("qwen_asr_language")) {
+    databaseManager.setSetting("qwen_asr_language", (process.env.QWEN_ASR_LANGUAGE || "auto").trim());
+  }
   if (!databaseManager.getSetting("active_coding_template")) {
     databaseManager.setSetting("active_coding_template", (process.env.ACTIVE_CODING_TEMPLATE || "01-AI编程通用结构化.md").trim());
   }
@@ -221,11 +242,17 @@ async function startApp() {
     logger.info('macOS Dock已显示');
   }
 
-  // 在启动时初始化FunASR管理器（不等待以避免阻塞）
-  logger.info('开始初始化FunASR管理器...');
-  funasrManager.initializeAtStartup().catch((err) => {
-    logger.warn("FunASR在启动时不可用，这不是关键问题", err);
-  });
+  // 仅在使用本地 FunASR 时才在启动时加载 1.1 GB PyTorch 模型；云端千问 ASR 模式下直接跳过以秒开省内存
+  const currentAsrProvider = databaseManager.getSetting("asr_provider") || "local_funasr";
+  const hasQwenKey = Boolean(databaseManager.getSetting("qwen_asr_api_key"));
+  if (currentAsrProvider === "qwen_cloud" && hasQwenKey) {
+    logger.info('当前使用阿里云千问云端 ASR (qwen3-asr-flash)，跳过本地 FunASR 模型加载以节省内存');
+  } else {
+    logger.info('开始初始化FunASR管理器...');
+    funasrManager.initializeAtStartup().catch((err) => {
+      logger.warn("FunASR在启动时不可用，这不是关键问题", err);
+    });
+  }
 
   // 创建主窗口（开机自启传 --hidden 时直接静默常驻系统托盘，不弹大窗挡视线）
   const startHidden = process.argv.includes("--hidden");

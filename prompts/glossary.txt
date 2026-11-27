@@ -1,19 +1,46 @@
 口喷区区
 口喷蛐蛐
-Agent
-多Agent
-CLI
-dry-run
-飞书
-线索
-原表
-旧网页看板
-DS Bot
-目标模式
-Antigravity
-T3 Code
+RSI
+CodeBuddy
+WorkBuddy
+Codex
 Cursor
 Claude Code
+Gemini
+Antigravity
+T3 Code
+Agent
+多Agent
+Skill
+CLI
+DS Bot
+GO Bot
+Computer Use
+OpenRouter
+Qwen3-ASR
+混元
+卡帕西
+X（推特）
+GitHub
+飞书
+飞书原表
+原表
+线索
+线索广场
+旧网页看板
+作业版网页看板
+目标模式
+交接文档
+端到端测试
+原始语料层
+蒸馏层
+归因索引
+知识库飞轮
+西门子Xcelerator
+碳足迹
+碳循环
+工业解决方案
+dry-run
 Prompt
 PRD
 API
@@ -21,8 +48,9 @@ JSON
 SQL
 Webhook
 Markdown
-西门子xcelerator
-github
-
-
+GUI
+HTML
+exe
+Issue
+README
 Eigen

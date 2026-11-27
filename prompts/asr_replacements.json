@@ -1,0 +1,32 @@
+{
+  "version": "1.0",
+  "description": "基于历史语料沉淀的确定性铁错词替换表（在 ASR 输出后、送入 LLM 前 0 Token 毫秒级纠错）",
+  "replacements": [
+    { "pattern": "code玻璃|code\\s*body|code\\s*about|cold\\s*body|code波底", "replace": "CodeBuddy", "flags": "gi" },
+    { "pattern": "worbody", "replace": "WorkBuddy", "flags": "gi" },
+    { "pattern": "\\b(CRI|CLY|CII|CIY)\\b", "replace": "CLI", "flags": "g" },
+    { "pattern": "多配准", "replace": "多Agent", "flags": "g" },
+    { "pattern": "[Aa]准|[Aa]卷", "replace": "Agent", "flags": "g" },
+    { "pattern": "DS\\s*boy|DS\\s*boo|dos\\s*bot", "replace": "DS Bot", "flags": "gi" },
+    { "pattern": "go\\s*boat|go\\s*bot", "replace": "GO Bot", "flags": "gi" },
+    { "pattern": "aggrevity", "replace": "Antigravity", "flags": "gi" },
+    { "pattern": "HT\\s*mail界面|HMI界面", "replace": "HTML界面", "flags": "gi" },
+    { "pattern": "端端端测试", "replace": "端到端测试", "flags": "g" },
+    { "pattern": "飞s原o", "replace": "飞书原表", "flags": "gi" },
+    { "pattern": "归影索引|归隐索引", "replace": "归因索引", "flags": "g" },
+    { "pattern": "增流出来", "replace": "蒸馏出来", "flags": "g" },
+    { "pattern": "碳足机", "replace": "碳足迹", "flags": "g" },
+    { "pattern": "目一模式", "replace": "目标模式", "flags": "g" },
+    { "pattern": "反带不了", "replace": "覆盖不了", "flags": "g" },
+    { "pattern": "ESE文件|ESE这种文件", "replace": "exe文件", "flags": "g" },
+    { "pattern": "open\\s*root", "replace": "OpenRouter", "flags": "gi" },
+    { "pattern": "卡巴西", "replace": "卡帕西", "flags": "g" },
+    { "pattern": "西门子\\s*s\\s*servvor|西门子\\s*servvor", "replace": "西门子Xcelerator", "flags": "gi" },
+    { "pattern": "通过\\s*ISI\\s*来", "replace": "通过 RSI 来", "flags": "gi" },
+    { "pattern": "\\bISI\\s*自进化", "replace": "RSI 自进化", "flags": "gi" },
+    { "pattern": "seskill", "replace": "Skill", "flags": "gi" }
+  ],
+  "garbage_short_words": [
+    "嗯", "对", "行", "一", "我", "啊", "哦", "好", "呃", "诶", "唉", "呵", "哈", "喂"
+  ]
+}

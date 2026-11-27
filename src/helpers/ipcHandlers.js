@@ -8,6 +8,12 @@ const {
   buildLibraryMatchPrompt,
   stitchLibraryResult
 } = require("./promptLibraryMatcher");
+const {
+  DEFAULT_QWEN_ASR_URL,
+  DEFAULT_QWEN_ASR_MODEL,
+  transcribeWithQwenCloudASR,
+  applyDeterministicPurification
+} = require("./cloudAsrService");
 
 class IPCHandlers {
   constructor(managers) {
@@ -63,6 +69,19 @@ class IPCHandlers {
     });
 
     ipcMain.handle("check-funasr-status", async () => {
+      const asrProvider = (await this.databaseManager.getSetting("asr_provider")) || "local_funasr";
+      const qwenKey = await this.databaseManager.getSetting("qwen_asr_api_key");
+      if (asrProvider === "qwen_cloud" && qwenKey) {
+        return {
+          success: true,
+          installed: true,
+          models_initialized: true,
+          server_ready: true,
+          is_initializing: false,
+          provider: "qwen_cloud"
+        };
+      }
+
       const status = await this.funasrManager.checkStatus();
       
       // 添加模型初始化状态信息
@@ -70,7 +89,8 @@ class IPCHandlers {
         ...status,
         models_initialized: this.funasrManager.modelsInitialized,
         server_ready: this.funasrManager.serverReady,
-        is_initializing: this.funasrManager.initializationPromise !== null
+        is_initializing: this.funasrManager.initializationPromise !== null,
+        provider: "local_funasr"
       };
     });
 
@@ -86,6 +106,16 @@ class IPCHandlers {
 
     // 模型文件管理
     ipcMain.handle("check-model-files", async () => {
+      const asrProvider = (await this.databaseManager.getSetting("asr_provider")) || "local_funasr";
+      const qwenKey = await this.databaseManager.getSetting("qwen_asr_api_key");
+      if (asrProvider === "qwen_cloud" && qwenKey) {
+        return {
+          success: true,
+          models_downloaded: true,
+          missing_models: [],
+          provider: "qwen_cloud"
+        };
+      }
       return await this.funasrManager.checkModelFiles();
     });
 
@@ -108,9 +138,106 @@ class IPCHandlers {
       return await this.checkAIStatus(testConfig);
     });
 
-    // 音频转录相关
+    // 音频转录相关（支持阿里云千问云端 ASR：粤语+普通话+英文混说，与本地 FunASR 双模式）
     ipcMain.handle("transcribe-audio", async (event, audioData, options) => {
-      return await this.funasrManager.transcribeAudio(audioData, options);
+      const asrProvider = (await this.databaseManager.getSetting("asr_provider")) || "local_funasr";
+      const qwenKey = await this.databaseManager.getSetting("qwen_asr_api_key");
+
+      let result;
+      if (asrProvider === "qwen_cloud" && qwenKey) {
+        const qwenUrl = (await this.databaseManager.getSetting("qwen_asr_base_url")) || DEFAULT_QWEN_ASR_URL;
+        const qwenModel = (await this.databaseManager.getSetting("qwen_asr_model")) || DEFAULT_QWEN_ASR_MODEL;
+        const qwenLang = (await this.databaseManager.getSetting("qwen_asr_language")) || "auto";
+        const glossaryText = this.loadGlossaryText();
+        const wavBuffer = Buffer.isBuffer(audioData) ? audioData : Buffer.from(audioData);
+
+        this.logger.info("[全链路-1] 启动千问云端 ASR 识别:", {
+          model: qwenModel,
+          language: qwenLang,
+          bytes: wavBuffer.length
+        });
+
+        result = await transcribeWithQwenCloudASR(wavBuffer, {
+          apiKey: qwenKey,
+          baseUrl: qwenUrl,
+          model: qwenModel,
+          language: qwenLang,
+          glossaryText
+        });
+      } else {
+        result = await this.funasrManager.transcribeAudio(audioData, options);
+      }
+
+      if (!result || !result.success || result.skipped) {
+        return result;
+      }
+
+      // 废语料闸门 + 确定性铁错词表（0 Token 毫秒级净化）
+      const purified = applyDeterministicPurification(result.text || result.raw_text || "", this.promptsDir);
+      if (purified.skipped) {
+        this.logger.info("[全链路-净化闸门] 已拦截废语料:", purified.skipReason);
+        return {
+          ...result,
+          skipped: true,
+          skipReason: purified.skipReason,
+          text: ""
+        };
+      }
+
+      if (purified.appliedRules.length > 0) {
+        this.logger.info("[全链路-确定性纠错] 已命中规则:", purified.appliedRules);
+      }
+
+      return {
+        ...result,
+        raw_text: result.raw_text || result.text,
+        text: purified.text,
+        appliedRules: purified.appliedRules
+      };
+    });
+
+    // 测试阿里云千问云端 ASR 连通性
+    ipcMain.handle("test-cloud-asr", async (event, testConfig = null) => {
+      try {
+        const apiKey = (testConfig?.qwen_asr_api_key ?? (await this.databaseManager.getSetting("qwen_asr_api_key")) ?? "").trim();
+        const baseUrl = (testConfig?.qwen_asr_base_url || (await this.databaseManager.getSetting("qwen_asr_base_url")) || DEFAULT_QWEN_ASR_URL).trim();
+        const model = (testConfig?.qwen_asr_model || (await this.databaseManager.getSetting("qwen_asr_model")) || DEFAULT_QWEN_ASR_MODEL).trim();
+        if (!apiKey) {
+          return { available: false, error: "请先输入阿里云千问 ASR API Key" };
+        }
+
+        // 生成 0.3s 极短 WAV 探针检测端点鉴权（不带热词，仅验证 HTTP 200）
+        const sr = 16000, n = 4800, buf = Buffer.alloc(44 + n * 2);
+        buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVE", 8); buf.write("fmt ", 12);
+        buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(sr, 24);
+        buf.writeUInt32LE(sr * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+        const b64 = "data:audio/wav;base64," + buf.toString("base64");
+        const endpoint = baseUrl.includes("/chat/completions") ? baseUrl : `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
+        const t0 = Date.now();
+        const r = await fetch(endpoint, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: "user", content: [{ type: "input_audio", input_audio: { data: b64 } }] }],
+            stream: false,
+            asr_options: { enable_itn: true }
+          })
+        });
+        const elapsedMs = Date.now() - t0;
+        if (!r.ok) {
+          const errTxt = await r.text();
+          return { available: false, error: `HTTP ${r.status}`, details: errTxt.slice(0, 200) };
+        }
+        return {
+          available: true,
+          model,
+          elapsedMs,
+          details: `千问云端 ASR 连接正常（耗时 ${(elapsedMs / 1000).toFixed(2)} 秒，支持粤语/普通话/英文混说）`
+        };
+      } catch (err) {
+        return { available: false, error: err.message };
+      }
     });
 
     // 数据库相关
@@ -1312,6 +1439,76 @@ ${corpus}`;
     return null;
   }
 
+  // [全链路-3] 交由 CodeBuddy CLI 进行最终核对校验（不编造细节、不误答、严守工程库原文、无明显错词）
+  async verifyCompiledPromptWithCLI(rawSpeechText, compiledText, options = {}) {
+    const {
+      model = "deepseek-v4.1-flash",
+      requiredVerbatimBlocks = []
+    } = options;
+
+    const verifyPrompt = `你是提示词质量与合规核对员。请核对下面的【待发提示词】是否忠实于【原始语音转写】：
+
+核对 4 项铁律：
+1. 未擅自编造原始语音中未提及的具体数字、时间、文件名或技术细节；
+2. 只是整理发给 AI 的指令/提示词，没有越权直接“回答”用户的问题；
+3. 未丢失原始语音里的关键约束、先后顺序或交付物要求；
+4. 若包含「【已命中口喷工程库 Prompt...】」中的原文段落，其原文必须一字不改。
+
+请严格只输出一个合法 JSON 对象（不要任何多余说明）：
+- 若全部通过：{"pass": true, "issues": [], "fixed_text": ""}
+- 若发现问题需微调：{"pass": false, "issues": ["具体问题描述"], "fixed_text": "修正后的完整提示词文本（必须完整保留任何工程库原文段落一字不改）"}
+
+【原始语音转写】
+\`\`\`
+${rawSpeechText}
+\`\`\`
+
+【待发提示词】
+\`\`\`
+${compiledText}
+\`\`\``;
+
+    const cliRes = await this.invokeCodeBuddyCLI(verifyPrompt, {
+      model,
+      systemPrompt: "你是严格的提示词核对校验器，只输出合法 JSON，不解释、不调用工具。",
+      effort: "minimal",
+      timeoutMs: 35000
+    });
+
+    // 解析 JSON
+    let cleaned = (cliRes.text || "").trim();
+    const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fence) cleaned = fence[1].trim();
+    const s = cleaned.indexOf("{"), e = cleaned.lastIndexOf("}");
+    if (s !== -1 && e > s) {
+      try {
+        const parsed = JSON.parse(cleaned.slice(s, e + 1));
+        if (parsed.pass === true) {
+          return { status: "PASS", text: compiledText, issues: [], elapsedMs: cliRes.elapsedMs };
+        }
+        const candidate = (parsed.fixed_text || "").trim();
+        // 二次代码级防线：确保修正稿没有改动任何工程库逐字原文
+        const verbatimIntact = requiredVerbatimBlocks.every((blk) => candidate.includes(blk));
+        if (candidate && verbatimIntact) {
+          return {
+            status: "FIXED",
+            text: candidate,
+            issues: Array.isArray(parsed.issues) ? parsed.issues : [],
+            elapsedMs: cliRes.elapsedMs
+          };
+        }
+        return {
+          status: "PASS_KEEP_VERBATIM",
+          text: compiledText,
+          issues: Array.isArray(parsed.issues) ? parsed.issues : [],
+          elapsedMs: cliRes.elapsedMs
+        };
+      } catch (_) {}
+    }
+
+    return { status: "PASS_FALLBACK", text: compiledText, issues: [], elapsedMs: cliRes.elapsedMs };
+  }
+
   // 读取专属术语词典文本
   loadGlossaryText() {
     try {
@@ -1396,7 +1593,7 @@ ${corpus}`;
           }
 
           const stitched = stitchLibraryResult(rawLlmOutput, entries);
-          this.logger.info('AI工程库匹配完成:', {
+          this.logger.info('[全链路-2] 抉择与模板/工程库套用完成:', {
             provider,
             model: usedModel,
             elapsedMs,
@@ -1405,15 +1602,40 @@ ${corpus}`;
             confirmIds: stitched.confirmIds
           });
 
+          // [全链路-3] 交由 CLI 核对校验（默认开启，核对无误后再放行输出）
+          let finalText = stitched.text;
+          let verifyMeta = { status: 'SKIPPED', elapsedMs: 0, issues: [] };
+          const enableCliVerify = (await this.databaseManager.getSetting('enable_cli_verification')) !== false;
+          if (enableCliVerify && finalText) {
+            try {
+              const verifyModel = (await this.databaseManager.getSetting('codebuddy_model')) || 'deepseek-v4.1-flash';
+              const entryMap = new Map(entries.map((e) => [e.id, e]));
+              const requiredVerbatims = (stitched.usableIds || [])
+                .map((id) => entryMap.get(id)?.verbatim)
+                .filter(Boolean);
+              const vRes = await this.verifyCompiledPromptWithCLI(text, finalText, {
+                model: verifyModel,
+                requiredVerbatimBlocks: requiredVerbatims
+              });
+              finalText = vRes.text;
+              verifyMeta = { status: vRes.status, elapsedMs: vRes.elapsedMs, issues: vRes.issues };
+              this.logger.info('[全链路-3] CLI 核对校验完成:', verifyMeta);
+            } catch (verifyErr) {
+              this.logger.warn('[全链路-3] CLI 核对校验异常，保留原编译稿放行:', verifyErr.message);
+              verifyMeta = { status: 'ERROR_PASSTHROUGH', elapsedMs: 0, issues: [verifyErr.message] };
+            }
+          }
+
           return {
             success: true,
-            text: stitched.text,
+            text: finalText,
             model: usedModel,
             provider,
-            elapsedMs,
+            elapsedMs: elapsedMs + (verifyMeta.elapsedMs || 0),
             usedLibrary: stitched.usedLibrary,
             usableIds: stitched.usableIds,
-            confirmIds: stitched.confirmIds
+            confirmIds: stitched.confirmIds,
+            verify: verifyMeta
           };
         }
       }

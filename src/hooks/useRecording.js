@@ -139,6 +139,14 @@ export const useRecording = () => {
         const transcriptionResult = await window.electronAPI.transcribeAudio(uint8Array);
 
         if (transcriptionResult.success) {
+          // 废语料 / 静音闸门：直接跳过 LLM 优化、不写入数据库、不自动粘贴
+          if (transcriptionResult.skipped || !transcriptionResult.text || !transcriptionResult.text.trim()) {
+            if (window.electronAPI && window.electronAPI.log) {
+              window.electronAPI.log('info', '已跳过无效/静音录音:', transcriptionResult.skipReason || '空文本');
+            }
+            return { ...transcriptionResult, skipped: true };
+          }
+
           const raw_text = transcriptionResult.text;
           
           // 准备转录数据
