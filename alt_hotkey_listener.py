@@ -3,7 +3,7 @@
 """
 Windows 双独立热键全局监听脚本（WH_KEYBOARD_LL + WH_MOUSE_LL）
 - 单独轻按并松开左/右 Alt（期间未按其他键或鼠标） -> TRIGGER:Alt（日常对话模式）
-- 单独轻按并松开左 Ctrl（期间未按其他键或鼠标，且按住 < 0.8s） -> TRIGGER:LeftCtrl（AI Coding 提示词模式）
+- 单独轻按并松开右 Ctrl（期间未按其他键或鼠标，且按住 < 0.8s） -> TRIGGER:RightCtrl（AI Coding 提示词模式）
 - 完美屏蔽 Ctrl+C/V/S/A/Z、Ctrl+点击/滚轮缩放、Alt+Tab/F4 等全部组合操作
 - Alt 单独松开时自动注入无害掩码键(0xE8)防止 Windows 激活顶部菜单栏抢焦点
 - 父进程退出导致 stdin 关闭时自动退出并卸载全部钩子
@@ -33,7 +33,7 @@ WM_MBUTTONDOWN = 0x0207
 WM_MOUSEWHEEL = 0x020A
 WM_MOUSEHWHEEL = 0x020E
 
-VK_LCONTROL = 0xA2
+VK_RCONTROL = 0xA3
 VK_LMENU = 0xA4
 VK_RMENU = 0xA5
 VK_MENU_MASK = 0xE8  # Unassigned VK code used to suppress menu bar focus
@@ -145,7 +145,7 @@ def main():
                                 user32.keybd_event(VK_MENU_MASK, 0, KEYEVENTF_KEYUP, 0)
                                 sys.stdout.write("TRIGGER:Alt\n")
                                 sys.stdout.flush()
-                elif vk == VK_LCONTROL:
+                elif vk == VK_RCONTROL:
                     if wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
                         if alt_down:
                             alt_other = True
@@ -160,7 +160,7 @@ def main():
                             lctrl_down = False
                             lctrl_other = False
                             if was_pure_lctrl:
-                                sys.stdout.write("TRIGGER:LeftCtrl\n")
+                                sys.stdout.write("TRIGGER:RightCtrl\n")
                                 sys.stdout.flush()
                 else:
                     if wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):

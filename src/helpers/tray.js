@@ -42,7 +42,7 @@ class TrayManager {
       }
 
       this.tray = new Tray(trayIcon);
-      this.tray.setToolTip("口喷区区（口喷蛐蛐）- Alt日常 / 左Ctrl AI编程");
+      this.tray.setToolTip("口喷区区（口喷蛐蛐）- Alt日常 / 右Ctrl AI编程");
 
       // 创建上下文菜单
       this.updateContextMenu();

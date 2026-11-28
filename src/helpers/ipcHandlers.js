@@ -459,7 +459,7 @@ class IPCHandlers {
           
           const success = this.hotkeyManager.registerHotkey(hotkey, (triggeredKey) => {
             const actualKey = triggeredKey || hotkey;
-            const mode = actualKey === 'LeftCtrl' ? 'coding' : 'daily';
+            const mode = (actualKey === 'RightCtrl' || actualKey === 'LeftCtrl') ? 'coding' : 'daily';
             // 只发送热键触发事件到主窗口，避免重复触发
             this.logger.info(`热键 ${actualKey} 被触发 (模式: ${mode})，发送事件到主窗口`);
             if (this.windowManager && this.windowManager.mainWindow && !this.windowManager.mainWindow.isDestroyed()) {

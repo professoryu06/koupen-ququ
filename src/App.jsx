@@ -503,11 +503,11 @@ export default function App() {
   // 监听全局热键触发事件
   useEffect(() => {
     if (window.electronAPI) {
-      // 监听双独立热键触发（Alt=日常对话, LeftCtrl=AI编程提示词）
+      // 监听双独立热键触发（Alt=日常对话, RightCtrl=AI编程提示词）
       const unsubscribeHotkey = window.electronAPI.onHotkeyTriggered((event, data) => {
         console.log('收到热键触发事件:', data);
         console.log('当前录音状态:', isRecording, '处理状态:', isRecordingProcessing);
-        const targetMode = data?.mode || (data?.hotkey === 'LeftCtrl' ? 'coding' : 'daily');
+        const targetMode = data?.mode || ((data?.hotkey === 'RightCtrl' || data?.hotkey === 'LeftCtrl') ? 'coding' : 'daily');
         toggleRecording(targetMode);
       });
 
@@ -731,7 +731,7 @@ export default function App() {
               "模型未就绪，请稍候..."
             ) : micState === "recording" ? (
               activeMode === 'coding'
-                ? "⚡ AI编程提示词模式 · 录音中（再按左Ctrl停止）"
+                ? "⚡ AI编程提示词模式 · 录音中（再按右Ctrl停止）"
                 : "🎤 日常对话模式 · 录音中（再按Alt停止）"
             ) : micState === "processing" ? (
               "正在识别语音..."
@@ -740,7 +740,7 @@ export default function App() {
                 ? "⚡ AI正在提炼精准编程提示词..."
                 : "AI正在优化文本，请稍候..."
             ) : (
-              "按 Alt 日常对话 · 按 左Ctrl 出AI编程提示词"
+              "按 Alt 日常对话 · 按 右Ctrl 出AI编程提示词"
             )}
           </p>
         </div>

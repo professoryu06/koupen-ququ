@@ -176,10 +176,10 @@ class HotkeyManager {
           const trimmed = line.trim();
           if (trimmed === 'TRIGGER' || trimmed === 'TRIGGER:Alt') {
             callback('Alt');
-          } else if (trimmed === 'TRIGGER:LeftCtrl') {
-            callback('LeftCtrl');
+          } else if (trimmed === 'TRIGGER:RightCtrl' || trimmed === 'TRIGGER:LeftCtrl') {
+            callback('RightCtrl');
           } else if (trimmed === 'READY' && this.logger && this.logger.info) {
-            this.logger.info('Windows 双独立热键全局钩子已就绪 (Alt=日常对话, LeftCtrl=AI编程提示词)');
+            this.logger.info('Windows 双独立热键全局钩子已就绪 (Alt=日常对话, RightCtrl=AI编程提示词)');
           }
         }
       });
