@@ -1072,7 +1072,7 @@ const SettingsPage = () => {
                       口喷工程库 · 自动匹配与原文锁死（{libraryEntries.length} 条外来分享素材）
                     </h3>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                      左 Ctrl 口喷时自动判断命中条目：可用则<strong>逐字保留原文 + 植入本次意图</strong>，模糊/缺参数则列为待确认绝不编造。
+                      右 Ctrl 口喷时自动匹配命中条目，直接<strong>逐字保留原文 + 植入本次意图</strong>生成，不再追加待确认追问。
                     </p>
                   </div>
                   <div className="flex items-center space-x-2 flex-shrink-0">
